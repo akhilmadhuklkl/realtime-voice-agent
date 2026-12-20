@@ -3,15 +3,15 @@ services:
   postgres:
     image: postgres:17
     environment:
-      POSTGRES_DB: voice_agent
-      POSTGRES_USER: voice_agent
-      POSTGRES_PASSWORD: voice_agent
+      POSTGRES_DB: ${POSTGRES_DB:-voice_agent}
+      POSTGRES_USER: ${POSTGRES_USER:-voice_agent}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_voice_agent_dev_only}
     ports:
       - "5432:5432"
     volumes:
       - voice_agent_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U voice_agent -d voice_agent"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
