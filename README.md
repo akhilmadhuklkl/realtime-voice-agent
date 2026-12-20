@@ -6,7 +6,7 @@ A portfolio project exploring safe, low-latency spoken interaction with an AI ag
 
 ## Project status
 
-Repository foundation. Implementation has not started.
+Scope and success criteria are recorded in [PROJECT_SCOPE.md](PROJECT_SCOPE.md). The repository foundation is in place, and application implementation has not started.
 
 ## Planned stack
 
@@ -30,6 +30,8 @@ The realtime provider will sit behind an integration boundary so deterministic m
 7. Record tool calls, failures, and timing for evaluation and debugging.
 
 Out of scope for this phase are production deployment, real appointment-provider integrations, telephony, and autonomous consequential actions.
+
+See [PROJECT_SCOPE.md](PROJECT_SCOPE.md) for the complete use case, safety boundaries, out-of-scope items, and success criteria.
 
 ## Architecture
 
