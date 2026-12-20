@@ -53,7 +53,7 @@ Provider credentials remain on the backend. The browser receives only the scoped
 
 Prerequisites: Python 3.13+, Node.js 22 LTS, pnpm, Docker Desktop, and an API key for live provider testing. Mock mode should work without a provider key.
 
-Setup instructions will be added with the first implementation milestone. Never commit `.env` files or credentials. Begin with `.env.example` and local environment variables.
+The application code is not implemented yet. Start the local database with `docker compose up -d postgres`. Copy `.env.example` to `.env` for local configuration, then use the documented backend and frontend commands that will be added with the first implementation milestone. Never commit `.env` files or credentials. Mock mode should work without a provider key.
 
 ## Quality and portfolio requirements
 
