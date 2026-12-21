@@ -6,7 +6,7 @@ A portfolio project exploring safe, low-latency spoken interaction with an AI ag
 
 ## Project status
 
-Scope and success criteria are recorded in [PROJECT_SCOPE.md](PROJECT_SCOPE.md). The repository foundation is in place, and application implementation has not started.
+Scope and success criteria are recorded in [PROJECT_SCOPE.md](PROJECT_SCOPE.md). The API contract and session lifecycle are defined in [API_CONTRACTS.md](API_CONTRACTS.md), with executable backend models and tests. The voice workflow is not implemented yet.
 
 ## Planned stack
 
@@ -37,6 +37,8 @@ See [PROJECT_SCOPE.md](PROJECT_SCOPE.md) for the complete use case, safety bound
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the component view, session and booking flows, trust boundaries, observability approach, and design consequences. Key choices are recorded in [docs-adr.md](docs-adr.md).
 
+See [API_CONTRACTS.md](API_CONTRACTS.md) for session endpoints, lifecycle rules, error envelopes, and the planned realtime event format.
+
 ## Local setup
 
 Prerequisites: Python 3.13+, Node.js 22 LTS, pnpm 11, uv, Docker Desktop, and an API key for live provider testing. Mock mode should work without a provider key.
@@ -59,7 +61,7 @@ GitHub Actions runs backend lint, tests, and Python compilation, plus frontend l
 
 ## Roadmap
 
-- [ ] Define API contracts and session lifecycle
+- [x] Define API contracts and session lifecycle
 - [ ] Build mock provider and appointment tool
 - [ ] Create the browser voice workspace and transcript UI
 - [ ] Add realtime provider adapter and secure session initialization
