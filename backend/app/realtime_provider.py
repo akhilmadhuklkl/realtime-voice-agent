@@ -75,7 +75,7 @@ class GeminiRealtimeProvider:
         try:
             client = self._client_factory(
                 api_key=self._api_key,
-                http_options={"api_version": "v1alpha"},
+                http_options={"api_version": "v1beta"},
             )
             token = await client.aio.auth_tokens.create(
                 config=types.CreateAuthTokenConfig(
