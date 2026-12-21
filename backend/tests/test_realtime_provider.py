@@ -27,7 +27,7 @@ async def _provider_mints_one_use_token() -> None:
     assert token == "auth_tokens/temporary-secret"
     assert observed["client"] == {
         "api_key": "server-secret",
-        "http_options": {"api_version": "v1alpha"},
+        "http_options": {"api_version": "v1beta"},
     }
     config = observed["config"]
     assert config.uses == 1
