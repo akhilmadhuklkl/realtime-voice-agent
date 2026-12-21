@@ -83,4 +83,5 @@ GitHub Actions applies the migration to PostgreSQL, runs backend and browser wor
 
 ## License
 
-License selection remains deferred. Until a license is added, standard copyright restrictions apply to reuse of this source.
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for the full terms.
+
