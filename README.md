@@ -39,9 +39,13 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the component view, session and booki
 
 ## Local setup
 
-Prerequisites: Python 3.13+, Node.js 22 LTS, pnpm, Docker Desktop, and an API key for live provider testing. Mock mode should work without a provider key.
+Prerequisites: Python 3.13+, Node.js 22 LTS, pnpm 11, uv, Docker Desktop, and an API key for live provider testing. Mock mode should work without a provider key.
 
-The application code is not implemented yet. Start the local database with `docker compose up -d postgres`. Copy `.env.example` to `.env` for local configuration, then use the documented backend and frontend commands that will be added with the first implementation milestone. Never commit `.env` files or credentials. Mock mode should work without a provider key.
+The application foundation is in place. From the repository root, install frontend dependencies with `pnpm install` and backend dependencies with `uv --cache-dir backend/.uv-cache --directory backend sync --group dev`. Copy `.env.example` to `.env` when configuring local services. Start PostgreSQL with `docker compose up -d postgres` when working on persistence.
+
+Run the API with `pnpm dev:api` and the frontend with `pnpm dev:web`. The API health endpoint is available at `http://localhost:8000/health`. Run the initial checks with `pnpm lint:api`, `pnpm test:api`, `pnpm lint:web`, `pnpm typecheck:web`, and `pnpm build`.
+
+The voice and appointment workflows are not implemented yet. Never commit `.env` files or credentials.
 
 ## Quality and portfolio requirements
 

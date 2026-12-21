@@ -1,0 +1,15 @@
+{
+  "name": "realtime-voice-agent",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "dev": "pnpm --dir frontend dev",
+    "dev:web": "pnpm --dir frontend dev",
+    "dev:api": "uv --cache-dir backend/.uv-cache --directory backend run uvicorn app.main:app --reload --port 8000",
+    "build": "pnpm --dir frontend build",
+    "lint:web": "pnpm --dir frontend lint",
+    "typecheck:web": "pnpm --dir frontend exec tsc --noEmit",
+    "test:api": "uv --cache-dir backend/.uv-cache --directory backend run python -m pytest",
+    "lint:api": "uv --cache-dir backend/.uv-cache --directory backend run python -m ruff check ."
+  }
+}
