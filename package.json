@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "pnpm --dir frontend dev",
     "dev:web": "pnpm --dir frontend dev",
-    "dev:api": "uv --cache-dir backend/.uv-cache --directory backend run uvicorn app.main:app --reload --port 8000",
+    "dev:api": "uv --cache-dir backend/.uv-cache --directory backend run --locked python -m uvicorn app.main:app --reload --port 8000",
     "build": "pnpm --dir frontend build",
     "lint:web": "pnpm --dir frontend lint",
     "typecheck:web": "pnpm --dir frontend exec tsc --noEmit",

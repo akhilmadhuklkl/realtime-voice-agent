@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -125,3 +126,20 @@ class TurnResponse(BaseModel):
     assistant_text: str
     tool_events: list[ToolEvent] = Field(default_factory=list)
     proposal: AppointmentProposal | None = None
+
+
+class RealtimeToolRequest(BaseModel):
+    """Allowlisted tool call forwarded from the Realtime data channel."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: Literal["list_availability", "propose_booking"]
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+class RealtimeToolResponse(BaseModel):
+    """Validated result to return to the Realtime model."""
+
+    name: str
+    result: dict[str, Any]
+    tool_event: ToolEvent

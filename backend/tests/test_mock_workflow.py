@@ -6,6 +6,7 @@ import pytest
 import app.main as main_module
 from app.main import app
 from app.mock_services import AppointmentTool, InMemorySessionStore, MockVoiceProvider
+from app.realtime_provider import OpenAIRealtimeProvider
 
 
 @pytest.fixture(autouse=True)
@@ -14,6 +15,7 @@ def reset_mock_services(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(main_module, "sessions", InMemorySessionStore())
     monkeypatch.setattr(main_module, "appointments", appointment_tool)
     monkeypatch.setattr(main_module, "mock_provider", MockVoiceProvider(appointment_tool))
+    monkeypatch.setattr(main_module, "realtime_provider", OpenAIRealtimeProvider(None))
 
 
 async def _run_booking_flow() -> None:
@@ -117,15 +119,73 @@ def test_mock_session_booking_requires_explicit_confirmation() -> None:
     asyncio.run(_run_booking_flow())
 
 
-async def _test_unsupported_realtime_mode() -> None:
+async def _test_realtime_mode_requires_backend_api_key() -> None:
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-        response = await client.post("/api/v1/sessions", json={"mode": "realtime"})
+        preflight = await client.options(
+            "/api/v1/sessions/test/realtime-offer",
+            headers={
+                "Origin": "http://localhost:3000",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+        assert preflight.status_code == 200
+        assert preflight.headers["access-control-allow-origin"] == "http://localhost:3000"
+        created = await client.post("/api/v1/sessions", json={"mode": "realtime"})
+        assert created.status_code == 201
+        assert created.json()["status"] == "created"
+        session_id = created.json()["id"]
+        response = await client.post(
+            f"/api/v1/sessions/{session_id}/realtime-offer",
+            content="v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\n",
+            headers={"Content-Type": "application/sdp"},
+        )
+        session = await client.get(f"/api/v1/sessions/{session_id}")
 
-    assert response.status_code == 501
-    assert response.json()["error"]["code"] == "adapter_unavailable"
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "provider_not_configured"
     assert "request_id" in response.json()
+    assert session.json()["status"] == "failed"
 
 
-def test_realtime_mode_returns_contract_error_while_adapter_is_deferred() -> None:
-    asyncio.run(_test_unsupported_realtime_mode())
+def test_realtime_mode_requires_backend_api_key() -> None:
+    asyncio.run(_test_realtime_mode_requires_backend_api_key())
+
+
+async def _test_realtime_call_and_backend_tool_boundary() -> None:
+    class ProviderStub:
+        async def create_answer(self, _offer: str) -> str:
+            return "v=0\r\no=provider 1 1 IN IP4 0.0.0.0\r\n"
+
+    main_module.realtime_provider = ProviderStub()
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        created = await client.post("/api/v1/sessions", json={"mode": "realtime"})
+        session_id = created.json()["id"]
+        connected = await client.post(
+            f"/api/v1/sessions/{session_id}/realtime-offer",
+            content="v=0\r\no=browser 1 1 IN IP4 0.0.0.0\r\n",
+            headers={"Content-Type": "application/sdp"},
+        )
+        assert connected.status_code == 200
+        assert connected.headers["content-type"].startswith("application/sdp")
+        assert "server-secret" not in connected.text
+        slots_result = await client.post(
+            f"/api/v1/sessions/{session_id}/tools",
+            json={"name": "list_availability", "arguments": {}},
+        )
+        assert slots_result.status_code == 200
+        slot = slots_result.json()["result"]["slots"][0]
+        proposal_result = await client.post(
+            f"/api/v1/sessions/{session_id}/tools",
+            json={"name": "propose_booking", "arguments": {"slot_id": slot["id"]}},
+        )
+
+    assert proposal_result.status_code == 200
+    assert proposal_result.json()["result"]["confirmation_required"] is True
+    assert proposal_result.json()["result"]["proposal"]["status"] == "pending"
+
+
+def test_realtime_call_uses_backend_tools_and_keeps_booking_pending() -> None:
+    asyncio.run(_test_realtime_call_and_backend_tool_boundary())

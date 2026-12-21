@@ -39,12 +39,10 @@ class InMemorySessionStore:
         self._sessions: dict[UUID, SessionResponse] = {}
 
     def create(self, mode: SessionMode = SessionMode.MOCK) -> SessionResponse:
-        if mode is not SessionMode.MOCK:
-            raise ValueError("Only mock sessions are currently supported")
         session = SessionResponse(
             id=uuid4(),
             mode=mode,
-            status=SessionStatus.ACTIVE,
+            status=SessionStatus.ACTIVE if mode is SessionMode.MOCK else SessionStatus.CREATED,
             created_at=datetime.now(UTC),
         )
         self._sessions[session.id] = session
@@ -73,6 +71,24 @@ class InMemorySessionStore:
         if session.status is not SessionStatus.ACTIVE:
             raise SessionInactiveError
         return session
+
+    def activate(self, session_id: UUID) -> SessionResponse:
+        session = self.get(session_id)
+        if session.status is SessionStatus.ACTIVE:
+            return session
+        if session.status is not SessionStatus.CREATED:
+            raise SessionInactiveError
+        active = session.model_copy(update={"status": SessionStatus.ACTIVE})
+        self._sessions[session_id] = active
+        return active
+
+    def fail(self, session_id: UUID) -> SessionResponse:
+        session = self.get(session_id)
+        if session.status in {SessionStatus.ENDED, SessionStatus.FAILED}:
+            return session
+        failed = session.model_copy(update={"status": SessionStatus.FAILED})
+        self._sessions[session_id] = failed
+        return failed
 
 
 class AppointmentTool:

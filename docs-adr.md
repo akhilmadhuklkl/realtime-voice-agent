@@ -9,7 +9,7 @@ This index records decisions that shape the project. Decisions can be revisited 
 - **Status:** Accepted for the local MVP
 - **Decision:** Use browser WebRTC for realtime microphone audio and generated speech. Use the associated realtime event channel for transcript and turn events.
 - **Reason:** The project focuses on interactive speech, responsive turn-taking, and interruption behavior in a browser.
-- **Boundary:** FastAPI initializes sessions and protects the provider key. The browser receives only provider-supported short-lived access needed for the session.
+- **Boundary:** The browser sends its SDP offer to FastAPI. FastAPI proxies the unified WebRTC handshake with its server-only API key and returns the SDP answer. The standard key is never sent to the browser.
 - **Consequence:** The browser must handle microphone permission, WebRTC lifecycle, and recoverable connection errors.
 
 ### ADR-0002: Keep provider access behind an adapter
@@ -32,6 +32,13 @@ This index records decisions that shape the project. Decisions can be revisited 
 - **Decision:** Persist session metadata, transcript events, tool outcomes, and mock appointments in PostgreSQL with SQLAlchemy 2 and Alembic migrations.
 - **Reason:** The portfolio application should demonstrate relational data modeling, persistence, and repeatable local setup.
 - **Consequence:** Local development requires Docker Desktop or a compatible local PostgreSQL service.
+
+### ADR-0005: Use the unified WebRTC session handshake
+
+- **Status:** Accepted for the local Realtime integration
+- **Decision:** The browser sends its WebRTC SDP offer to FastAPI. FastAPI sends a server-owned session configuration and the offer to OpenAI's `/v1/realtime/calls` endpoint, then returns the SDP answer. The browser does not receive a standard or ephemeral API key.
+- **Reason:** This keeps the long-lived credential on the backend and lets the backend set fixed model instructions and an allowlisted tool set during session initialization.
+- **Consequence:** FastAPI handles one provider request during connection setup and must return sanitized errors. Voice media and realtime events then travel between the browser and OpenAI over WebRTC.
 
 ## Proposed and deferred
 

@@ -30,7 +30,7 @@ The application needs to support a natural spoken conversation in the browser wh
            │       │ PostgreSQL    │
            │       └───────────────┘
            │
-           │ authenticated server-side session setup
+           │ server-side SDP signaling and API key
            ▼
 ┌─────────────────────────────────────┐
 │ Realtime provider adapter           │
@@ -42,7 +42,7 @@ Browser ⇄ FastAPI: HTTPS API for session setup, history, and confirmation
 FastAPI ⇄ provider: trusted server-side session and tool control
 ```
 
-The browser uses WebRTC for live microphone and playback media. FastAPI initializes the provider session and remains the authority for private tool execution. The browser uses provider-supported short-lived session access where required. The long-lived provider key stays on the server.
+The browser uses WebRTC for live microphone and playback media. For session initialization, the browser sends its SDP offer to FastAPI. FastAPI forwards it to the OpenAI Realtime unified WebRTC endpoint with the standard API key and a fixed server-owned session configuration, then returns the SDP answer. The standard API key never enters the browser. After connection, provider events flow on the WebRTC data channel. The browser forwards allowlisted tool requests to FastAPI, which validates and executes appointment operations.
 
 ## Main flows
 
@@ -78,7 +78,7 @@ The user can end the session at any time. The backend marks it ended and stores 
 - Browser input is untrusted. Validate every API request and provider tool argument on the backend.
 - Provider output is untrusted. Treat tool requests as proposals and apply backend policy before any operation.
 - The backend verifies explicit confirmation against the pending action before writing a booking.
-- Store provider credentials only in backend environment configuration. Never expose them in browser bundles or logs.
+- Store provider credentials only in backend environment configuration. Never expose them in browser bundles, SDP responses, or logs.
 - Keep real personal audio and transcripts out of fixtures and version control.
 - Mock and live adapters share an application-facing contract so tests can verify the same policy in both modes.
 
@@ -92,7 +92,7 @@ Use a generated request or session correlation ID across API calls, provider eve
 
 ## Consequences
 
-- WebRTC serves the interactive browser voice path, while HTTPS APIs keep application business operations explicit and testable.
+- WebRTC serves the interactive browser voice path, and the backend proxies session signaling while keeping the standard API key private.
 - A backend-owned tool boundary enables confirmation and validation enforcement.
 - An adapter permits mock-mode development and provider replacement, with provider-specific event translation maintained at the boundary.
 - PostgreSQL provides durable local session and booking history, with migrations managed by Alembic.

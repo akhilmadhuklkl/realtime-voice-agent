@@ -1,12 +1,13 @@
 [project]
 name = "realtime-voice-agent-api"
 version = "0.1.0"
-description = "Local-first API foundation for a realtime voice agent"
+description = "Local-first realtime voice agent API and scheduling tools"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "alembic>=1.16,<2",
     "fastapi>=0.135,<1",
+    "httpx>=0.28,<1",
     "psycopg[binary]>=3.2,<4",
     "pydantic-settings>=2.10,<3",
     "sqlalchemy>=2.0,<3",
@@ -15,7 +16,6 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28,<1",
     "pytest>=8.4,<10",
     "ruff>=0.14,<1",
 ]

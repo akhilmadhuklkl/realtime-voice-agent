@@ -2,11 +2,12 @@
 
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, HTTPException, Request, status
+from fastapi import Body, FastAPI, HTTPException, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.config import settings
 from app.contracts import (
     AppointmentProposal,
     AppointmentSlot,
@@ -14,8 +15,12 @@ from app.contracts import (
     CreateSessionRequest,
     ErrorDetail,
     ErrorResponse,
+    RealtimeToolRequest,
+    RealtimeToolResponse,
     SessionMode,
     SessionResponse,
+    SessionStatus,
+    ToolEvent,
     TurnRequest,
     TurnResponse,
 )
@@ -27,6 +32,11 @@ from app.mock_services import (
     SessionInactiveError,
     SessionNotFoundError,
     SlotUnavailableError,
+)
+from app.realtime_provider import (
+    OpenAIRealtimeProvider,
+    RealtimeProviderError,
+    RealtimeProviderNotConfigured,
 )
 
 app = FastAPI(
@@ -44,6 +54,10 @@ app.add_middleware(
 sessions = InMemorySessionStore()
 appointments = AppointmentTool()
 mock_provider = MockVoiceProvider(appointments)
+realtime_provider = OpenAIRealtimeProvider(
+    settings.openai_api_key.get_secret_value() if settings.openai_api_key else None,
+    settings.openai_realtime_model,
+)
 
 
 @app.exception_handler(HTTPException)
@@ -96,17 +110,70 @@ def _require_active(session_id: UUID) -> SessionResponse:
 
 @app.post("/api/v1/sessions", response_model=SessionResponse, status_code=status.HTTP_201_CREATED)
 async def create_session(payload: CreateSessionRequest | None = None) -> SessionResponse:
-    """Start a deterministic mock session."""
+    """Allocate a mock session or begin a realtime session handshake."""
     session_request = payload or CreateSessionRequest()
-    if session_request.mode is SessionMode.REALTIME:
+    return sessions.create(session_request.mode)
+
+
+@app.post("/api/v1/sessions/{session_id}/realtime-offer", response_class=Response)
+async def connect_realtime(
+    session_id: UUID,
+    offer_sdp: str = Body(media_type="application/sdp", max_length=100_000),
+) -> Response:
+    """Exchange a browser SDP offer with OpenAI using the backend-only API key."""
+    try:
+        session = sessions.get(session_id)
+    except SessionNotFoundError:
+        _raise_session_not_found()
+    if session.mode is not SessionMode.REALTIME or session.status is not SessionStatus.CREATED:
         raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            status_code=status.HTTP_409_CONFLICT,
             detail={
-                "code": "adapter_unavailable",
-                "message": "Realtime provider sessions are not implemented yet.",
+                "code": "session_not_ready",
+                "message": "This session is not waiting for a realtime connection.",
             },
         )
-    return sessions.create(session_request.mode)
+    try:
+        answer_sdp = await realtime_provider.create_answer(offer_sdp)
+        active_session = sessions.activate(session_id)
+    except RealtimeProviderNotConfigured as error:
+        sessions.fail(session_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "provider_not_configured",
+                "message": "Realtime mode needs OPENAI_API_KEY in the backend environment.",
+            },
+        ) from error
+    except ValueError as error:
+        sessions.fail(session_id)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "invalid_sdp_offer", "message": "The WebRTC offer is invalid."},
+        ) from error
+    except RealtimeProviderError as error:
+        sessions.fail(session_id)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={
+                "code": "provider_unavailable",
+                "message": "The realtime provider could not initialize this session.",
+                "retryable": True,
+            },
+        ) from error
+    except SessionInactiveError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "session_not_active",
+                "message": "The session ended while the realtime connection was starting.",
+            },
+        ) from error
+    return Response(
+        content=answer_sdp,
+        media_type="application/sdp",
+        headers={"Cache-Control": "no-store", "X-Session-Status": active_session.status.value},
+    )
 
 
 @app.get("/api/v1/sessions/{session_id}", response_model=SessionResponse)
@@ -177,6 +244,73 @@ async def confirm_proposal(
                 "message": "That appointment slot is no longer available.",
             },
         ) from error
+
+
+@app.post(
+    "/api/v1/sessions/{session_id}/tools",
+    response_model=RealtimeToolResponse,
+)
+async def execute_realtime_tool(
+    session_id: UUID, payload: RealtimeToolRequest
+) -> RealtimeToolResponse:
+    """Validate and execute an allowlisted Realtime tool call on the backend."""
+    session = _require_active(session_id)
+    if session.mode is not SessionMode.REALTIME:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "invalid_session_mode",
+                "message": "This tool endpoint requires a realtime session.",
+            },
+        )
+    if payload.name == "list_availability":
+        if payload.arguments:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={
+                    "code": "invalid_tool_arguments",
+                    "message": "Availability takes no arguments.",
+                },
+            )
+        available_slots = appointments.available()
+        return RealtimeToolResponse(
+            name=payload.name,
+            result={"slots": [slot.model_dump(mode="json") for slot in available_slots]},
+            tool_event=ToolEvent(
+                name=payload.name,
+                status="completed",
+                summary=f"Found {len(available_slots)} available slots",
+            ),
+        )
+
+    slot_id = payload.arguments.get("slot_id")
+    if set(payload.arguments) != {"slot_id"} or not isinstance(slot_id, str) or not slot_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "invalid_tool_arguments", "message": "A valid slot_id is required."},
+        )
+    try:
+        proposal = appointments.propose(session.id, slot_id)
+    except SlotUnavailableError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "slot_unavailable",
+                "message": "That appointment slot is no longer available.",
+            },
+        ) from error
+    return RealtimeToolResponse(
+        name=payload.name,
+        result={
+            "proposal": proposal.model_dump(mode="json"),
+            "confirmation_required": True,
+        },
+        tool_event=ToolEvent(
+            name=payload.name,
+            status="awaiting_confirmation",
+            summary="Booking proposal created and requires user confirmation",
+        ),
+    )
 
 
 @app.get("/health", tags=["operations"])

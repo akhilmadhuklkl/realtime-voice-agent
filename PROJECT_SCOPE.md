@@ -26,7 +26,7 @@ The completed local MVP will allow a user to:
 
 - The backend owns appointment validation, authorization, and booking changes.
 - The agent cannot create or change an appointment until the user explicitly confirms the proposed action.
-- Provider credentials stay on the backend. Browser sessions receive only provider-supported, short-lived access needed for realtime voice.
+- The standard provider API key stays on the backend. Realtime WebRTC SDP negotiation is proxied by FastAPI. Browser microphone audio is sent directly to the configured realtime provider only after the user starts a realtime session.
 - Tests and examples use synthetic appointments and conversations. Do not commit real credentials, personal audio, or private transcripts.
 - The application will communicate uncertainty, permission failures, and provider errors clearly.
 
@@ -63,4 +63,4 @@ Exact compatible dependency versions will be selected and locked during project 
 
 ## Current status
 
-Scope and architecture are recorded. The repository has a local development foundation, baseline CI, versioned session contracts, a deterministic in-memory mock API, and a browser workspace with speech input, text fallback, transcript, tool activity, and explicit booking confirmation. Realtime provider integration, persistence, and broader browser workflow coverage remain to be built.
+Scope and architecture are recorded. The repository has baseline CI, versioned session contracts, a deterministic in-memory mock API, a browser workspace with mock and realtime voice modes, server-owned realtime tools, transcript display, and explicit booking confirmation. PostgreSQL persistence and broader browser workflow coverage remain to be built.

@@ -43,11 +43,11 @@ See [API_CONTRACTS.md](API_CONTRACTS.md) for session endpoints, lifecycle rules,
 
 Prerequisites: Python 3.13+, Node.js 22 LTS, pnpm 11, uv, Docker Desktop, and an API key for live provider testing. Mock mode should work without a provider key.
 
-The application foundation is in place. From the repository root, install frontend dependencies with `pnpm install` and backend dependencies with `uv --cache-dir backend/.uv-cache --directory backend sync --group dev`. Copy `.env.example` to `.env` when configuring local services. Start PostgreSQL with `docker compose up -d postgres` when working on persistence.
+From the repository root, install frontend dependencies with `pnpm install` and backend dependencies with `uv --cache-dir backend/.uv-cache --directory backend sync --group dev`. Copy `.env.example` to `.env` for local settings. Realtime mode needs `OPENAI_API_KEY` in the root `.env` file. Keep it backend-only and never use a `NEXT_PUBLIC_` variable for it. Start PostgreSQL with `docker compose up -d postgres` when working on persistence.
 
 Run the API with `pnpm dev:api` and the frontend with `pnpm dev:web`. The API health endpoint is available at `http://localhost:8000/health`. Run the initial checks with `pnpm lint:api`, `pnpm test:api`, `pnpm lint:web`, `pnpm typecheck:web`, and `pnpm build`.
 
-The voice and appointment workflows are not implemented yet. Never commit `.env` files or credentials.
+Mock and realtime voice sessions are available locally. Live Realtime mode requires `OPENAI_API_KEY` in the root `.env` file. Persistent session and booking storage remain to be implemented. Never commit `.env` files or credentials.
 
 ## Quality and portfolio requirements
 
@@ -64,7 +64,7 @@ GitHub Actions runs backend lint, tests, and Python compilation, plus frontend l
 - [x] Define API contracts and session lifecycle
 - [x] Build mock provider and appointment tool
 - [x] Create the browser voice workspace and transcript UI
-- [ ] Add realtime provider adapter and secure session initialization
+- [x] Add realtime provider adapter and secure session initialization
 - [ ] Add persistence, migrations, evaluation, and CI
 - [ ] Complete local demo and portfolio documentation
 - [ ] Consider deployment in a later phase

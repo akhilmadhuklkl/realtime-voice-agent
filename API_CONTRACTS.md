@@ -1,6 +1,6 @@
 # API Contracts and Session Lifecycle
 
-This document defines the first version of the local application API. Executable request and response models live in `backend/app/contracts.py`. The initial session, mock turn, availability, and confirmation routes are implemented in `backend/app/main.py`.
+This document defines the first version of the local application API. Executable request and response models live in `backend/app/contracts.py`. Session, mock turn, WebRTC signaling, availability, Realtime tool, and confirmation routes are implemented in `backend/app/main.py`.
 
 ## Conventions
 
@@ -23,7 +23,7 @@ Request body
 { "mode": "mock" }
 ```
 
-`mode` accepts `mock` or `realtime` and defaults to `mock`. Mock mode is implemented. Realtime mode returns `501 adapter_unavailable` until secure provider session initialization is implemented.
+`mode` accepts `mock` or `realtime` and defaults to `mock`. Mock mode starts active. Realtime mode returns `created` while the browser negotiates WebRTC.
 
 Successful response uses HTTP `201 Created` and returns
 
@@ -38,6 +38,12 @@ Successful response uses HTTP `201 Created` and returns
 ```
 
 Mock adapter startup is synchronous, so a successful creation response is already `active`. `created` remains part of the lifecycle contract for adapters that require asynchronous startup.
+
+### Connect a Realtime session
+
+`POST /api/v1/sessions/{session_id}/realtime-offer` accepts the browser’s SDP offer as raw `application/sdp` and returns the provider SDP answer as `application/sdp`. FastAPI sends the offer and fixed server-owned session configuration to OpenAI’s unified WebRTC endpoint. `OPENAI_API_KEY` is read only by the backend. The browser never receives the standard API key or an ephemeral client key. A successful handshake moves the session from `created` to `active`. Missing configuration returns `503 provider_not_configured`; provider failure returns a sanitized `502 provider_unavailable` and marks the session failed.
+
+The `OPENAI_REALTIME_MODEL` setting defaults to `gpt-realtime-2.1`. The browser establishes the peer connection and data channel, then sends text or microphone audio directly to the provider. The backend’s SDP handshake remains the trust boundary for initialization.
 
 ### Read a session
 
@@ -71,6 +77,10 @@ Text is trimmed and must contain 1–2000 characters. The mock provider recogniz
 
 Only `confirmed: true` books the proposed slot and returns a `booking_id`. `false` marks the proposal declined. Unknown or cross-session proposals return `404`. A slot confirmed by another proposal returns `409 slot_unavailable`. Repeating confirmation for a terminal proposal returns its existing result and does not create another booking.
 
+### Execute a Realtime scheduling tool
+
+`POST /api/v1/sessions/{session_id}/tools` accepts only `list_availability` and `propose_booking` calls from an active realtime session. The backend validates the tool name and arguments, executes the existing appointment tool, and returns a result for the WebRTC data channel. Booking proposals remain pending. The frontend returns the tool result to the model, while the user confirms or declines through the separate confirmation endpoint above. This keeps booking authority on the backend even though provider events arrive in the browser.
+
 ## Lifecycle
 
 ```text
@@ -91,7 +101,7 @@ Transition rules are executable through `can_transition_session` and covered by 
 
 ## Realtime event envelope
 
-Provider event payloads are provider-specific and will be translated behind the voice adapter. Events exposed to the UI use a stable envelope
+Realtime provider event payloads remain provider-specific and arrive on the WebRTC data channel. The browser currently interprets audio transcript deltas and completed function-call events. If a normalized, persisted application event stream is added later, it will use this envelope
 
 ```json
 {
@@ -108,10 +118,10 @@ The sequence is increasing within a session. Planned event types include `sessio
 
 ## Booking safety boundary
 
-The current mock appointment flow supports availability reads and new booking proposals. A separate confirmation request must identify a pending proposal and explicitly confirm it. The backend revalidates session state, proposal state, and slot availability before applying the booking. A tool call or model output alone is never confirmation.
+Mock and Realtime flows support availability reads and new booking proposals. A separate confirmation request must identify a pending proposal and explicitly confirm it. The backend revalidates session state, proposal state, and slot availability before applying the booking. A tool call, model output, or spoken response alone is never confirmation.
 
 The first mock implementation supports only new bookings. Changing and cancelling appointments remain future work. Session state, proposals, and bookings currently live in process memory, so restarting the backend clears them. PostgreSQL persistence is scheduled later.
 
 ## Error codes
 
-Initial stable codes are `invalid_request`, `session_not_found`, `session_not_active`, `proposal_not_found`, `slot_unavailable`, `session_failed`, `adapter_unavailable`, and `internal_error`. HTTP status codes are `400` for invalid requests, `404` for unknown resources, `409` for state conflicts, `500` for unexpected server failures, and `501` for deferred realtime support. Retryable is true only when the same request may succeed later without changing its meaning.
+Initial stable codes are `invalid_request`, `invalid_sdp_offer`, `invalid_tool_arguments`, `invalid_session_mode`, `session_not_found`, `session_not_active`, `session_not_ready`, `proposal_not_found`, `slot_unavailable`, `provider_not_configured`, `provider_unavailable`, `session_failed`, and `internal_error`. HTTP status codes are `400` for invalid requests, `404` for unknown resources, `409` for state conflicts, `502` for provider failures, `503` for missing server configuration, and `500` for unexpected server failures. Retryable is true only when the same request may succeed later without changing its meaning.
