@@ -1,12 +1,175 @@
-"""FastAPI application entry point."""
+"""FastAPI application and local mock voice endpoints."""
 
-from fastapi import FastAPI
+from uuid import UUID, uuid4
+
+from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from app.contracts import (
+    AppointmentProposal,
+    AppointmentSlot,
+    ConfirmProposalRequest,
+    CreateSessionRequest,
+    ErrorDetail,
+    ErrorResponse,
+    SessionMode,
+    SessionResponse,
+    TurnRequest,
+    TurnResponse,
+)
+from app.mock_services import (
+    AppointmentTool,
+    InMemorySessionStore,
+    MockVoiceProvider,
+    ProposalNotFoundError,
+    SessionInactiveError,
+    SessionNotFoundError,
+    SlotUnavailableError,
+)
 
 app = FastAPI(
     title="Realtime Voice Agent API",
     version="0.1.0",
-    description="Local-first API foundation for the realtime voice agent project.",
+    description="Local-first realtime voice agent API with deterministic mock scheduling.",
 )
+
+sessions = InMemorySessionStore()
+appointments = AppointmentTool()
+mock_provider = MockVoiceProvider(appointments)
+
+
+@app.exception_handler(HTTPException)
+async def handle_http_error(_request: Request, error: HTTPException) -> JSONResponse:
+    detail = error.detail if isinstance(error.detail, dict) else {}
+    code = str(detail.get("code", "internal_error"))
+    message = str(detail.get("message", "The request could not be completed."))
+    payload = ErrorResponse(
+        error=ErrorDetail(
+            code=code, message=message, retryable=bool(detail.get("retryable", False))
+        ),
+        request_id=uuid4(),
+    )
+    return JSONResponse(status_code=error.status_code, content=payload.model_dump(mode="json"))
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(
+    _request: Request, _error: RequestValidationError
+) -> JSONResponse:
+    payload = ErrorResponse(
+        error=ErrorDetail(
+            code="invalid_request", message="The request body or parameters are invalid."
+        ),
+        request_id=uuid4(),
+    )
+    return JSONResponse(
+        status_code=status.HTTP_400_BAD_REQUEST, content=payload.model_dump(mode="json")
+    )
+
+
+def _raise_session_not_found() -> None:
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail={"code": "session_not_found", "message": "The session was not found."},
+    )
+
+
+def _require_active(session_id: UUID) -> SessionResponse:
+    try:
+        return sessions.require_active(session_id)
+    except SessionNotFoundError:
+        _raise_session_not_found()
+    except SessionInactiveError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "session_not_active", "message": "The session is not active."},
+        ) from error
+
+
+@app.post("/api/v1/sessions", response_model=SessionResponse, status_code=status.HTTP_201_CREATED)
+async def create_session(payload: CreateSessionRequest | None = None) -> SessionResponse:
+    """Start a deterministic mock session."""
+    session_request = payload or CreateSessionRequest()
+    if session_request.mode is SessionMode.REALTIME:
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail={
+                "code": "adapter_unavailable",
+                "message": "Realtime provider sessions are not implemented yet.",
+            },
+        )
+    return sessions.create(session_request.mode)
+
+
+@app.get("/api/v1/sessions/{session_id}", response_model=SessionResponse)
+async def get_session(session_id: UUID) -> SessionResponse:
+    """Read session state."""
+    try:
+        return sessions.get(session_id)
+    except SessionNotFoundError:
+        _raise_session_not_found()
+
+
+@app.delete("/api/v1/sessions/{session_id}", response_model=SessionResponse)
+async def end_session(session_id: UUID) -> SessionResponse:
+    """End a session. Repeating the request is safe."""
+    try:
+        return sessions.end(session_id)
+    except SessionNotFoundError:
+        _raise_session_not_found()
+
+
+@app.post("/api/v1/sessions/{session_id}/turns", response_model=TurnResponse)
+async def submit_turn(session_id: UUID, payload: TurnRequest) -> TurnResponse:
+    """Process one text turn through the deterministic mock voice provider."""
+    _require_active(session_id)
+    try:
+        return mock_provider.respond(session_id, payload.text)
+    except SlotUnavailableError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "slot_unavailable",
+                "message": "That appointment slot is no longer available.",
+            },
+        ) from error
+
+
+@app.get(
+    "/api/v1/sessions/{session_id}/appointments/availability",
+    response_model=list[AppointmentSlot],
+)
+async def list_availability(session_id: UUID) -> list[AppointmentSlot]:
+    """Return mock appointment slots for an active session."""
+    _require_active(session_id)
+    return appointments.available()
+
+
+@app.post(
+    "/api/v1/sessions/{session_id}/proposals/{proposal_id}/confirm",
+    response_model=AppointmentProposal,
+)
+async def confirm_proposal(
+    session_id: UUID, proposal_id: UUID, payload: ConfirmProposalRequest
+) -> AppointmentProposal:
+    """Explicitly confirm or decline a pending booking proposal."""
+    _require_active(session_id)
+    try:
+        return appointments.confirm(session_id, proposal_id, payload.confirmed)
+    except ProposalNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "proposal_not_found", "message": "The proposal was not found."},
+        ) from error
+    except SlotUnavailableError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "slot_unavailable",
+                "message": "That appointment slot is no longer available.",
+            },
+        ) from error
 
 
 @app.get("/health", tags=["operations"])

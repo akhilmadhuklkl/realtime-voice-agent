@@ -63,4 +63,4 @@ Exact compatible dependency versions will be selected and locked during project 
 
 ## Current status
 
-Task 1 scope is recorded. The repository currently contains only its project foundation. Implementation, automated tests, and CI are still to be built.
+Scope and architecture are recorded. The repository has a local development foundation, baseline CI, versioned session contracts, and a deterministic in-memory mock API for text turns, availability, and confirmation-gated booking. Browser voice, persistence, and full workflow coverage remain to be built.

@@ -69,3 +69,59 @@ class ErrorResponse(BaseModel):
 
     error: ErrorDetail
     request_id: UUID
+
+
+class TurnRequest(BaseModel):
+    """Text input used by the deterministic mock voice adapter."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class ToolEvent(BaseModel):
+    """Visible summary of a backend tool operation."""
+
+    name: str
+    status: str
+    summary: str
+
+
+class AppointmentSlot(BaseModel):
+    """A mock appointment time that can be proposed for booking."""
+
+    id: str
+    starts_at: datetime
+    ends_at: datetime
+
+
+class ProposalStatus(StrEnum):
+    """State of an appointment proposal requiring user confirmation."""
+
+    PENDING = "pending"
+    CONFIRMED = "confirmed"
+    DECLINED = "declined"
+
+
+class AppointmentProposal(BaseModel):
+    id: UUID
+    session_id: UUID
+    slot: AppointmentSlot
+    status: ProposalStatus
+    booking_id: UUID | None = None
+
+
+class ConfirmProposalRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirmed: bool
+
+
+class TurnResponse(BaseModel):
+    """Deterministic mock response and any visible tool effects."""
+
+    session_id: UUID
+    user_text: str
+    assistant_text: str
+    tool_events: list[ToolEvent] = Field(default_factory=list)
+    proposal: AppointmentProposal | None = None

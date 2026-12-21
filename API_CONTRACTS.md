@@ -1,6 +1,6 @@
 # API Contracts and Session Lifecycle
 
-This document defines the first version of the local application API. Routes are added in later implementation tasks. The executable request and response models live in `backend/app/contracts.py`.
+This document defines the first version of the local application API. Executable request and response models live in `backend/app/contracts.py`. The initial session, mock turn, availability, and confirmation routes are implemented in `backend/app/main.py`.
 
 ## Conventions
 
@@ -23,7 +23,7 @@ Request body
 { "mode": "mock" }
 ```
 
-`mode` accepts `mock` or `realtime` and defaults to `mock`. The first implementation task supports mock mode. The realtime mode is reserved until secure provider session initialization is implemented.
+`mode` accepts `mock` or `realtime` and defaults to `mock`. Mock mode is implemented. Realtime mode returns `501 adapter_unavailable` until secure provider session initialization is implemented.
 
 Successful response uses HTTP `201 Created` and returns
 
@@ -31,11 +31,13 @@ Successful response uses HTTP `201 Created` and returns
 {
   "id": "69f7a3a7-9638-41a7-bcec-44732b3887b8",
   "mode": "mock",
-  "status": "created",
+  "status": "active",
   "created_at": "2026-12-21T00:00:00Z",
   "ended_at": null
 }
 ```
+
+Mock adapter startup is synchronous, so a successful creation response is already `active`. `created` remains part of the lifecycle contract for adapters that require asynchronous startup.
 
 ### Read a session
 
@@ -44,6 +46,30 @@ Successful response uses HTTP `201 Created` and returns
 ### End a session
 
 `DELETE /api/v1/sessions/{session_id}` ends a created or active session and returns `200` with the updated session. Repeating the request for an already ended session returns the same ended representation. A failed session remains failed. Unknown IDs return `404`.
+
+### Submit a mock turn
+
+`POST /api/v1/sessions/{session_id}/turns`
+
+```json
+{ "text": "Check appointment availability" }
+```
+
+Text is trimmed and must contain 1–2000 characters. The mock provider recognizes availability questions and requests to book a listed slot ID. Other text receives a deterministic guidance response. A successful response includes `user_text`, `assistant_text`, and `tool_events`. A booking request returns a `proposal` with `status: "pending"` and does not reserve or book the slot yet.
+
+### List mock availability
+
+`GET /api/v1/sessions/{session_id}/appointments/availability` returns the currently free mock slots for an active session. The process-local mock tool makes 30-minute slots on the next five weekdays, at 09:00, 13:00, and 16:00 UTC. Confirmed slots are removed from availability for the lifetime of the process.
+
+### Confirm or decline a proposal
+
+`POST /api/v1/sessions/{session_id}/proposals/{proposal_id}/confirm`
+
+```json
+{ "confirmed": true }
+```
+
+Only `confirmed: true` books the proposed slot and returns a `booking_id`. `false` marks the proposal declined. Unknown or cross-session proposals return `404`. A slot confirmed by another proposal returns `409 slot_unavailable`. Repeating confirmation for a terminal proposal returns its existing result and does not create another booking.
 
 ## Lifecycle
 
@@ -82,8 +108,10 @@ The sequence is increasing within a session. Planned event types include `sessio
 
 ## Booking safety boundary
 
-Appointment operations are introduced in a later task. Availability reads may return validated mock slots. Any create, change, or cancellation request first creates a pending proposal. A separate confirmation request must identify that proposal and explicitly confirm it. The backend revalidates session state, proposal state, slot availability, and operation details before applying a change. A tool call or model output alone is never confirmation.
+The current mock appointment flow supports availability reads and new booking proposals. A separate confirmation request must identify a pending proposal and explicitly confirm it. The backend revalidates session state, proposal state, and slot availability before applying the booking. A tool call or model output alone is never confirmation.
+
+The first mock implementation supports only new bookings. Changing and cancelling appointments remain future work. Session state, proposals, and bookings currently live in process memory, so restarting the backend clears them. PostgreSQL persistence is scheduled later.
 
 ## Error codes
 
-Initial stable codes are `invalid_request`, `session_not_found`, `session_not_active`, `session_failed`, `adapter_unavailable`, and `internal_error`. HTTP status codes are `400` for invalid requests, `404` for unknown resources, `409` for state conflicts, and `500` for unexpected server failures. Retryable is true only when the same request may succeed later without changing its meaning.
+Initial stable codes are `invalid_request`, `session_not_found`, `session_not_active`, `proposal_not_found`, `slot_unavailable`, `session_failed`, `adapter_unavailable`, and `internal_error`. HTTP status codes are `400` for invalid requests, `404` for unknown resources, `409` for state conflicts, `500` for unexpected server failures, and `501` for deferred realtime support. Retryable is true only when the same request may succeed later without changing its meaning.
