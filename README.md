@@ -17,7 +17,7 @@ Scope and success criteria are recorded in [PROJECT_SCOPE.md](PROJECT_SCOPE.md).
 - pytest and Ruff for backend checks, and Playwright for browser workflow tests
 - Docker Compose for local supporting services
 
-The realtime provider will sit behind an integration boundary so deterministic mock sessions can be used for tests and offline UI development. Pin exact compatible dependency versions in lockfiles as implementation begins.
+The live provider is isolated behind a backend adapter, and deterministic mock sessions support tests and offline UI development. Frontend and backend dependencies are pinned in their lockfiles.
 
 ## MVP scope
 
@@ -37,7 +37,18 @@ See [PROJECT_SCOPE.md](PROJECT_SCOPE.md) for the complete use case, safety bound
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the component view, session and booking flows, trust boundaries, observability approach, and design consequences. Key choices are recorded in [docs-adr.md](docs-adr.md).
 
-See [API_CONTRACTS.md](API_CONTRACTS.md) for session endpoints, lifecycle rules, error envelopes, and the planned realtime event format.
+See [API_CONTRACTS.md](API_CONTRACTS.md) for the implemented session endpoints, lifecycle rules, error envelopes, and realtime event format.
+
+## Project documentation
+
+- [Project scope and success criteria](PROJECT_SCOPE.md)
+- [System architecture and trust boundaries](ARCHITECTURE.md)
+- [API contracts](API_CONTRACTS.md)
+- [Architecture decisions](docs-adr.md)
+- [Local portfolio demo walkthrough](DEMO_SCRIPT.md)
+- [Troubleshooting](TROUBLESHOOTING.md)
+- [Security policy](SECURITY.md)
+- [Backend evaluation and synthetic audio baseline](backend/evaluation/README.md)
 
 ## Local setup
 
@@ -65,10 +76,10 @@ GitHub Actions applies the migration to PostgreSQL, runs backend and browser wor
 - [x] Build mock provider and appointment tool
 - [x] Create the browser voice workspace and transcript UI
 - [x] Add realtime provider adapter and secure session initialization
-- [ ] Add persistence, migrations, evaluation, and CI
-- [ ] Complete local demo and portfolio documentation
+- [x] Add persistence, migrations, evaluation, and CI
+- [x] Complete local demo and portfolio documentation
 - [ ] Consider deployment in a later phase
 
 ## License
 
-License selection is deferred until the project is ready for public source release.
+License selection remains deferred. Until a license is added, standard copyright restrictions apply to reuse of this source.
