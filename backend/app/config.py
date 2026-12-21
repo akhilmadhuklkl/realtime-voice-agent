@@ -19,6 +19,7 @@ class Settings(BaseSettings):
 
     gemini_api_key: SecretStr | None = None
     gemini_live_model: str = "gemini-4-live"
+    database_url: str = "postgresql+psycopg://voice_agent:local_voice_agent_dev_only@localhost:5432/voice_agent"
 
 
 settings = Settings()

@@ -20,7 +20,7 @@ The application needs to support a natural spoken conversation in the browser wh
                 ▼
 ┌─────────────────────────────────────┐
 │ FastAPI application                 │
-│ session setup · auth boundary       │
+│ session setup · request validation  │
 │ appointment policy · tool execution│
 │ persistence · structured events     │
 └──────────┬─────────────┬────────────┘
@@ -71,7 +71,7 @@ The browser streams microphone audio to Gemini Live over its stateful WebSocket 
 
 ### End session and history
 
-The user can end the session at any time. The backend marks it ended and stores session metadata, transcript events selected for the local MVP, tool outcomes, and timing data. Raw audio is not persistently collected by default.
+The user can end the session at any time. The backend marks it ended and stores session metadata, completed transcript events, and tool or booking outcomes in PostgreSQL. Raw audio and provider timing data are not persistently collected by default.
 
 ## Trust boundaries
 

@@ -5,11 +5,12 @@
   "scripts": {
     "dev": "pnpm --dir frontend dev",
     "dev:web": "pnpm --dir frontend dev",
-    "dev:api": "uv --cache-dir backend/.uv-cache --directory backend run --locked python -m uvicorn app.main:app --reload --port 8000",
+    "dev:api": "uv --cache-dir backend/.uv-cache --directory backend run --locked --no-sync python -m uvicorn app.main:app --reload --port 8000",
     "build": "pnpm --dir frontend build",
     "lint:web": "pnpm --dir frontend lint",
     "typecheck:web": "pnpm --dir frontend exec tsc --noEmit",
-    "test:api": "uv --cache-dir backend/.uv-cache --directory backend run python -m pytest",
-    "lint:api": "uv --cache-dir backend/.uv-cache --directory backend run python -m ruff check ."
+    "test:e2e": "pnpm --dir frontend test:e2e",
+    "test:api": "uv --cache-dir backend/.uv-cache --directory backend run --locked --no-sync python -m pytest",
+    "lint:api": "uv --cache-dir backend/.uv-cache --directory backend run --locked --no-sync python -m ruff check ."
   }
 }

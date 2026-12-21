@@ -57,6 +57,30 @@ class SessionResponse(BaseModel):
     ended_at: datetime | None = None
 
 
+class SessionEventCreate(BaseModel):
+    """Persist one completed transcript or backend tool event."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    event_type: Literal["transcript", "tool", "booking"]
+    role: Literal["user", "assistant", "tool", "system"]
+    text: str | None = Field(default=None, max_length=4000)
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class SessionEventResponse(BaseModel):
+    """Persisted, ordered session activity entry."""
+
+    id: UUID
+    session_id: UUID
+    sequence: int
+    event_type: str
+    role: str
+    text: str | None = None
+    data: dict[str, Any]
+    occurred_at: datetime
+
+
 class ErrorDetail(BaseModel):
     """Stable, user-safe error information."""
 

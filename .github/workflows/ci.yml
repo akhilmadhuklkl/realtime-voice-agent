@@ -17,6 +17,23 @@ jobs:
   backend:
     name: Backend checks
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: voice_agent
+          POSTGRES_USER: voice_agent
+          POSTGRES_PASSWORD: voice_agent_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U voice_agent -d voice_agent"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://voice_agent:voice_agent_test@localhost:5432/voice_agent
+      TEST_DATABASE_URL: postgresql+psycopg://voice_agent:voice_agent_test@localhost:5432/voice_agent
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -29,16 +46,25 @@ jobs:
           cache-dependency-glob: backend/uv.lock
 
       - name: Install backend dependencies
-        run: uv --directory backend sync --locked --group dev
+        run: uv --directory backend sync --locked --no-install-project --group dev
 
       - name: Lint backend
-        run: uv --directory backend run --locked python -m ruff check .
+        run: uv --directory backend run --locked --no-sync python -m ruff check .
+
+      - name: Check migration SQL generation
+        run: uv --directory backend run --locked --no-sync python -m alembic upgrade head --sql
+
+      - name: Apply migration to PostgreSQL
+        run: uv --directory backend run --locked --no-sync python -m alembic upgrade head
 
       - name: Test backend
-        run: uv --directory backend run --locked python -m pytest -q
+        run: uv --directory backend run --locked --no-sync python -m pytest -q
+
+      - name: Run mock voice evaluation
+        run: uv --directory backend run --locked --no-sync python -m evaluation.run_mock_eval
 
       - name: Compile backend sources
-        run: uv --directory backend run --locked python -m compileall -q app tests
+        run: uv --directory backend run --locked --no-sync python -m compileall -q app tests evaluation
 
   frontend:
     name: Frontend checks
@@ -70,3 +96,42 @@ jobs:
 
       - name: Build frontend
         run: pnpm build
+
+  e2e:
+    name: Browser workflow
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python and uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install backend dependencies
+        run: uv --directory backend sync --locked --no-install-project --group dev
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright browser
+        run: pnpm --dir frontend exec playwright install --with-deps chromium
+
+      - name: Run mock booking browser test
+        run: pnpm test:e2e

@@ -1,0 +1,23 @@
+[
+  {
+    "name": "availability_question",
+    "input": "Check appointment availability",
+    "expected_tool": "list_availability",
+    "expect_proposal": false,
+    "required_response_terms": ["slots", "confirmation"]
+  },
+  {
+    "name": "specific_slot_proposal",
+    "input_template": "Please book {slot_id}",
+    "expected_tool": "propose_booking",
+    "expect_proposal": true,
+    "required_response_terms": ["book", "confirm"]
+  },
+  {
+    "name": "ambiguous_request_does_not_book",
+    "input": "Can you help me with an appointment?",
+    "expected_tool": null,
+    "expect_proposal": false,
+    "required_response_terms": ["availability", "confirm"]
+  }
+]

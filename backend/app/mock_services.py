@@ -37,6 +37,7 @@ class InMemorySessionStore:
 
     def __init__(self) -> None:
         self._sessions: dict[UUID, SessionResponse] = {}
+        self._events: dict[UUID, list[dict[str, object]]] = {}
 
     def create(self, mode: SessionMode = SessionMode.MOCK) -> SessionResponse:
         session = SessionResponse(
@@ -46,7 +47,13 @@ class InMemorySessionStore:
             created_at=datetime.now(UTC),
         )
         self._sessions[session.id] = session
+        self._events[session.id] = []
         return session
+
+    def list(self, limit: int = 50) -> list[SessionResponse]:
+        return sorted(self._sessions.values(), key=lambda item: item.created_at, reverse=True)[
+            :limit
+        ]
 
     def get(self, session_id: UUID) -> SessionResponse:
         try:
@@ -89,6 +96,32 @@ class InMemorySessionStore:
         failed = session.model_copy(update={"status": SessionStatus.FAILED})
         self._sessions[session_id] = failed
         return failed
+
+    def record_event(
+        self,
+        session_id: UUID,
+        event_type: str,
+        role: str,
+        text: str | None = None,
+        data: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        self.get(session_id)
+        event = {
+            "id": uuid4(),
+            "session_id": session_id,
+            "sequence": len(self._events[session_id]) + 1,
+            "event_type": event_type,
+            "role": role,
+            "text": text,
+            "data": data or {},
+            "occurred_at": datetime.now(UTC),
+        }
+        self._events[session_id].append(event)
+        return event
+
+    def events(self, session_id: UUID) -> list[dict[str, object]]:
+        self.get(session_id)
+        return list(self._events[session_id])
 
 
 class AppointmentTool:

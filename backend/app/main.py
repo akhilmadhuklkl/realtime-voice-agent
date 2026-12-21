@@ -17,6 +17,8 @@ from app.contracts import (
     ErrorResponse,
     RealtimeToolRequest,
     RealtimeToolResponse,
+    SessionEventCreate,
+    SessionEventResponse,
     SessionMode,
     SessionResponse,
     SessionStatus,
@@ -24,9 +26,8 @@ from app.contracts import (
     TurnRequest,
     TurnResponse,
 )
+from app.database import create_session_factory
 from app.mock_services import (
-    AppointmentTool,
-    InMemorySessionStore,
     MockVoiceProvider,
     ProposalNotFoundError,
     SessionInactiveError,
@@ -38,6 +39,7 @@ from app.realtime_provider import (
     RealtimeProviderError,
     RealtimeProviderNotConfigured,
 )
+from app.repositories import DatabaseAppointmentTool, DatabaseSessionStore
 
 app = FastAPI(
     title="Realtime Voice Agent API",
@@ -51,8 +53,9 @@ app.add_middleware(
     allow_headers=["Content-Type"],
 )
 
-sessions = InMemorySessionStore()
-appointments = AppointmentTool()
+session_factory = create_session_factory(settings.database_url)
+sessions = DatabaseSessionStore(session_factory)
+appointments = DatabaseAppointmentTool(session_factory)
 mock_provider = MockVoiceProvider(appointments)
 realtime_provider = GeminiRealtimeProvider(
     settings.gemini_api_key.get_secret_value() if settings.gemini_api_key else None,
@@ -175,6 +178,32 @@ async def get_session(session_id: UUID) -> SessionResponse:
         _raise_session_not_found()
 
 
+@app.get("/api/v1/sessions", response_model=list[SessionResponse])
+async def list_sessions(limit: int = 50) -> list[SessionResponse]:
+    return sessions.list(max(1, min(limit, 100)))
+
+
+@app.post(
+    "/api/v1/sessions/{session_id}/events", response_model=SessionEventResponse, status_code=201
+)
+async def add_session_event(session_id: UUID, payload: SessionEventCreate) -> SessionEventResponse:
+    try:
+        event = sessions.record_event(
+            session_id, payload.event_type, payload.role, payload.text, payload.data
+        )
+    except SessionNotFoundError:
+        _raise_session_not_found()
+    return SessionEventResponse(**event)
+
+
+@app.get("/api/v1/sessions/{session_id}/events", response_model=list[SessionEventResponse])
+async def list_session_events(session_id: UUID) -> list[SessionEventResponse]:
+    try:
+        return [SessionEventResponse(**event) for event in sessions.events(session_id)]
+    except SessionNotFoundError:
+        _raise_session_not_found()
+
+
 @app.delete("/api/v1/sessions/{session_id}", response_model=SessionResponse)
 async def end_session(session_id: UUID) -> SessionResponse:
     """End a session. Repeating the request is safe."""
@@ -189,7 +218,16 @@ async def submit_turn(session_id: UUID, payload: TurnRequest) -> TurnResponse:
     """Process one text turn through the deterministic mock voice provider."""
     _require_active(session_id)
     try:
-        return mock_provider.respond(session_id, payload.text)
+        response = mock_provider.respond(session_id, payload.text)
+        sessions.record_event(session_id, "transcript", "user", payload.text)
+        sessions.record_event(session_id, "transcript", "assistant", response.assistant_text)
+        for event in response.tool_events:
+            sessions.record_event(session_id, "tool", "tool", data=event.model_dump(mode="json"))
+        if response.proposal:
+            sessions.record_event(
+                session_id, "booking", "tool", data=response.proposal.model_dump(mode="json")
+            )
+        return response
     except SlotUnavailableError as error:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -220,7 +258,9 @@ async def confirm_proposal(
     """Explicitly confirm or decline a pending booking proposal."""
     _require_active(session_id)
     try:
-        return appointments.confirm(session_id, proposal_id, payload.confirmed)
+        proposal = appointments.confirm(session_id, proposal_id, payload.confirmed)
+        sessions.record_event(session_id, "booking", "tool", data=proposal.model_dump(mode="json"))
+        return proposal
     except ProposalNotFoundError as error:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -263,7 +303,7 @@ async def execute_realtime_tool(
                 },
             )
         available_slots = appointments.available()
-        return RealtimeToolResponse(
+        result = RealtimeToolResponse(
             name=payload.name,
             result={"slots": [slot.model_dump(mode="json") for slot in available_slots]},
             tool_event=ToolEvent(
@@ -272,6 +312,8 @@ async def execute_realtime_tool(
                 summary=f"Found {len(available_slots)} available slots",
             ),
         )
+        sessions.record_event(session_id, "tool", "tool", data=result.model_dump(mode="json"))
+        return result
 
     slot_id = payload.arguments.get("slot_id")
     if set(payload.arguments) != {"slot_id"} or not isinstance(slot_id, str) or not slot_id:
@@ -289,7 +331,7 @@ async def execute_realtime_tool(
                 "message": "That appointment slot is no longer available.",
             },
         ) from error
-    return RealtimeToolResponse(
+    result = RealtimeToolResponse(
         name=payload.name,
         result={
             "proposal": proposal.model_dump(mode="json"),
@@ -301,6 +343,8 @@ async def execute_realtime_tool(
             summary="Booking proposal created and requires user confirmation",
         ),
     )
+    sessions.record_event(session_id, "tool", "tool", data=result.model_dump(mode="json"))
+    return result
 
 
 @app.get("/health", tags=["operations"])

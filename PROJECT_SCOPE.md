@@ -46,7 +46,7 @@ The completed local MVP will allow a user to:
 - Booking changes are rejected unless validated and explicitly confirmed.
 - Microphone denial, unclear requests, provider failures, and unavailable times produce understandable recovery paths.
 - Automated checks cover the backend rules, provider boundary, and primary browser workflow.
-- A documented evaluation reports task completion, tool correctness, response-start latency, and transcript quality on a reproducible test set.
+- A documented deterministic evaluation reports task pass rate, tool accuracy, response completeness, transcript event integrity, and mock-turn response latency on a reproducible test set. Live voice transcription accuracy and response-start latency require a separately labeled audio benchmark.
 - Portfolio documentation includes architecture, setup, security boundaries, evaluation, troubleshooting, and a demo script.
 
 ## Technology direction
@@ -56,11 +56,11 @@ The completed local MVP will allow a user to:
 - Google Gemini Live API over browser WebSocket for live speech-to-speech sessions
 - A provider adapter with deterministic mock mode
 - PostgreSQL, SQLAlchemy 2, and Alembic
-- pytest and Ruff, Vitest, and Playwright
+- pytest and Ruff for backend checks, and Playwright for browser tests
 - Docker Compose for local supporting services
 
-Exact compatible dependency versions will be selected and locked during project setup.
+Exact dependency versions are locked in the repository lockfiles.
 
 ## Current status
 
-Scope and architecture are recorded. The repository has baseline CI, versioned session contracts, a deterministic in-memory mock API, a browser workspace with mock and Gemini Live realtime voice modes, server-owned tools, transcript display, and explicit booking confirmation. PostgreSQL persistence and broader browser workflow coverage remain to be built.
+Scope and architecture are recorded. The repository has baseline CI, versioned session contracts, a deterministic mock API, a browser workspace with mock and Gemini Live realtime voice modes, server-owned tools, persistent session and booking records, transcript event history, and explicit booking confirmation. CI applies the Alembic migration to PostgreSQL and runs a database integration test plus a Playwright mock booking flow against a disposable SQLite database. The mock evaluation measures task pass rate, tool accuracy, response completeness, transcript persistence integrity, and mock-turn latency. Live audio accuracy and realtime latency benchmarking remain out of scope until a labeled audio set is available.

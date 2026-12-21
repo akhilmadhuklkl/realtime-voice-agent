@@ -6,7 +6,7 @@ A portfolio project exploring safe, low-latency spoken interaction with an AI ag
 
 ## Project status
 
-Scope and success criteria are recorded in [PROJECT_SCOPE.md](PROJECT_SCOPE.md). The API contract and session lifecycle are defined in [API_CONTRACTS.md](API_CONTRACTS.md). The local workspace supports mock sessions, browser speech input with a text fallback, transcript display, availability lookup, and booking proposals that require explicit confirmation. The local workspace now supports Gemini Live realtime voice through server-minted ephemeral tokens. Persistence remains to come.
+Scope and success criteria are recorded in [PROJECT_SCOPE.md](PROJECT_SCOPE.md). The API contract and session lifecycle are defined in [API_CONTRACTS.md](API_CONTRACTS.md). The local workspace supports mock sessions, browser speech input with a text fallback, transcript display, availability lookup, and booking proposals that require explicit confirmation. Gemini Live realtime voice uses server-minted ephemeral tokens. Session activity and booking state persist in PostgreSQL. Follow the [local demo script](DEMO_SCRIPT.md) for a portfolio walkthrough.
 
 ## Planned stack
 
@@ -14,7 +14,7 @@ Scope and success criteria are recorded in [PROJECT_SCOPE.md](PROJECT_SCOPE.md).
 - Python 3.13+, FastAPI, and Pydantic
 - Google Gemini Live API over browser WebSocket for speech-to-speech interaction
 - PostgreSQL, SQLAlchemy 2, and Alembic for persistent session and booking data
-- pytest and Ruff for backend checks, Vitest for frontend unit tests, and Playwright for browser flows
+- pytest and Ruff for backend checks, and Playwright for browser workflow tests
 - Docker Compose for local supporting services
 
 The realtime provider will sit behind an integration boundary so deterministic mock sessions can be used for tests and offline UI development. Pin exact compatible dependency versions in lockfiles as implementation begins.
@@ -43,21 +43,21 @@ See [API_CONTRACTS.md](API_CONTRACTS.md) for session endpoints, lifecycle rules,
 
 Prerequisites: Python 3.13+, Node.js 22 LTS, pnpm 11, uv, Docker Desktop, and an API key for live provider testing. Mock mode should work without a provider key.
 
-From the repository root, install frontend dependencies with `pnpm install` and backend dependencies with `uv --cache-dir backend/.uv-cache --directory backend sync --group dev`. Copy `.env.example` to `.env` for local settings. Realtime mode needs `GEMINI_API_KEY` in the root `.env` file. Keep it backend-only and never use a `NEXT_PUBLIC_` variable for it. Start PostgreSQL with `docker compose up -d postgres` when working on persistence.
+From the repository root, install frontend dependencies with `pnpm install` and backend dependencies with `uv --cache-dir backend/.uv-cache --directory backend sync --locked --no-install-project --group dev`. The no-install-project option keeps local development from building the distributable package. Copy `.env.example` to `.env` for local settings. Realtime mode needs `GEMINI_API_KEY` in the root `.env` file. Keep it backend-only and never use a `NEXT_PUBLIC_` variable for it. Start PostgreSQL with `docker compose up -d postgres`, then apply the schema from `backend` with `uv run --no-sync python -m alembic upgrade head`.
 
-Run the API with `pnpm dev:api` and the frontend with `pnpm dev:web`. The API health endpoint is available at `http://localhost:8000/health`. Run the initial checks with `pnpm lint:api`, `pnpm test:api`, `pnpm lint:web`, `pnpm typecheck:web`, and `pnpm build`.
+Run the API with `pnpm dev:api` and the frontend with `pnpm dev:web`. The API health endpoint is available at `http://localhost:8000/health`. For browser testing, install a browser with `pnpm --dir frontend exec playwright install chromium`. Run checks with `pnpm lint:api`, `pnpm test:api`, `pnpm lint:web`, `pnpm typecheck:web`, `pnpm build`, and `pnpm test:e2e`. The E2E test uses a disposable SQLite file and does not alter the local PostgreSQL demo data. It uses installed Chrome on Windows by default, and Playwright Chromium on CI.
 
-Mock and realtime voice sessions are available locally. Gemini Live mode requires `GEMINI_API_KEY` in the root `.env` file. The free-tier-compatible model may be subject to Google AI Studio eligibility and quotas. Persistent session and booking storage remain to be implemented. Never commit `.env` files or credentials.
+Mock and realtime voice sessions are available locally. Gemini Live mode requires `GEMINI_API_KEY` in the root `.env` file. The free-tier-compatible model may be subject to Google AI Studio eligibility and quotas. Session, transcript, proposal, and booking persistence uses PostgreSQL. Never commit `.env` files or credentials. The mock evaluation reports task pass rate, tool accuracy, response completeness, transcript persistence integrity, and mock-provider response latency. Latency is measured locally for deterministic mock turns and does not represent Gemini Live speech-to-speech latency or transcription accuracy.
 
 ## Quality and portfolio requirements
 
 - Automated tests cover tool validation, confirmation rules, provider adapter behavior, and failure paths.
-- End-to-end tests cover permission denial, a complete mock booking, cancellation, and interruption behavior where browser support permits.
+- Playwright verifies the browser mock session, availability, pending proposal safety boundary, explicit confirmation, and session end. Microphone permission denial and audio interruption remain manual browser checks.
 - CI runs formatting/lint, backend and frontend tests, type checking, and a production build.
-- Documentation will include architecture, threat boundaries, evaluation methodology, setup, troubleshooting, and a short demo script.
-- Evaluation will report task completion, tool correctness, response-start latency, and transcript quality for a documented test set.
+- Documentation includes architecture, security boundaries, evaluation methodology, setup, troubleshooting, and a local demo script.
+- Evaluation reports task completion, tool correctness, response completeness, transcript persistence integrity, and deterministic mock-turn latency. Live audio transcription quality and response-start latency need a labeled audio benchmark.
 
-GitHub Actions runs backend lint, tests, and Python compilation, plus frontend lint, type checking, and production build on pushes and pull requests targeting `main`.
+GitHub Actions applies the migration to PostgreSQL, runs backend and browser workflow tests, checks frontend lint and types, and builds the production frontend on pushes and pull requests targeting `main`.
 
 ## Roadmap
 

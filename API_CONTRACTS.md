@@ -1,6 +1,6 @@
 # API Contracts and Session Lifecycle
 
-This document defines the first version of the local application API. Executable request and response models live in `backend/app/contracts.py`. Session, mock turn, Gemini Live credential, availability, tool, and confirmation routes are implemented in `backend/app/main.py`.
+This document defines the first version of the local application API. Executable request and response models live in `backend/app/contracts.py`. Session, event history, mock turn, Gemini Live credential, availability, tool, and confirmation routes are implemented in `backend/app/main.py`.
 
 ## Conventions
 
@@ -55,6 +55,21 @@ The response uses `Cache-Control: no-store`. The token is restricted to the conf
 
 `GET /api/v1/sessions/{session_id}` returns the same session representation. Unknown IDs return `404` with code `session_not_found`.
 
+`GET /api/v1/sessions?limit=50` returns the newest sessions. The limit is bounded to 1–100.
+
+### Read and record session events
+
+`GET /api/v1/sessions/{session_id}/events` returns persisted events in per-session sequence order. `POST /api/v1/sessions/{session_id}/events` appends a completed event. Supported event types are `transcript`, `tool`, and `booking`. Transcript roles are `user`, `assistant`, `tool`, or `system`. Text is limited to 4,000 characters and structured metadata is stored in `data`.
+
+```json
+{
+  "event_type": "transcript",
+  "role": "user",
+  "text": "Check appointment availability",
+  "data": {}
+}
+```
+
 ### End a session
 
 `DELETE /api/v1/sessions/{session_id}` ends a created or active session and returns `200` with the updated session. Repeating the request for an already ended session returns the same ended representation. A failed session remains failed. Unknown IDs return `404`.
@@ -71,7 +86,7 @@ Text is trimmed and must contain 1–2000 characters. The mock provider recogniz
 
 ### List mock availability
 
-`GET /api/v1/sessions/{session_id}/appointments/availability` returns the currently free mock slots for an active session. The process-local mock tool makes 30-minute slots on the next five weekdays, at 09:00, 13:00, and 16:00 UTC. Confirmed slots are removed from availability for the lifetime of the process.
+`GET /api/v1/sessions/{session_id}/appointments/availability` returns the currently free mock slots for an active session. The database-backed mock tool seeds 30-minute slots on the next five weekdays, at 09:00, 13:00, and 16:00 UTC. Confirmed slots remain unavailable across API restarts.
 
 ### Confirm or decline a proposal
 
@@ -105,28 +120,28 @@ created ──► active ──► ended
 
 Transition rules are executable through `can_transition_session` and covered by backend tests.
 
-## Realtime event envelope
+## Persisted session event representation
 
-Realtime provider event payloads remain Gemini-specific and arrive on the Live WebSocket. The browser currently interprets input and output transcription events and function-call events. If a normalized, persisted application event stream is added later, it will use this envelope
+Realtime provider payloads remain Gemini-specific on the Live WebSocket. The browser persists completed input and output transcript text through the event routes above. Backend tool and booking outcomes are also stored. Partial audio/transcription events and raw audio are not persisted.
 
 ```json
 {
   "event_id": "e637fd93-825c-4804-bb70-1044e21b31c5",
   "session_id": "69f7a3a7-9638-41a7-bcec-44732b3887b8",
   "sequence": 12,
-  "type": "session.status",
-  "occurred_at": "2026-12-21T00:00:01Z",
-  "data": { "status": "active" }
+  "event_type": "transcript",
+  "role": "user",
+  "text": "Check appointment availability",
+  "data": {},
+  "occurred_at": "2026-12-21T00:00:01Z"
 }
 ```
-
-The sequence is increasing within a session. Planned event types include `session.status`, `transcript.partial`, `transcript.final`, `assistant.speech.started`, `assistant.speech.ended`, `tool.started`, `tool.completed`, and `error`. Events must not expose provider credentials. Raw audio is not included in the persisted event history by default.
 
 ## Booking safety boundary
 
 Mock and Realtime flows support availability reads and new booking proposals. A separate confirmation request must identify a pending proposal and explicitly confirm it. The backend revalidates session state, proposal state, and slot availability before applying the booking. A tool call, model output, or spoken response alone is never confirmation.
 
-The first mock implementation supports only new bookings. Changing and cancelling appointments remain future work. Session state, proposals, and bookings currently live in process memory, so restarting the backend clears them. PostgreSQL persistence is scheduled later.
+The first mock implementation supports only new bookings. Changing and cancelling appointments remain future work. Session state, proposals, bookings, and completed activity events use PostgreSQL through SQLAlchemy repositories and Alembic migrations. Raw audio and partial provider transcription events are not stored.
 
 ## Error codes
 

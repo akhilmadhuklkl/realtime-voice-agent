@@ -364,7 +364,7 @@ export default function Home() {
     nextPlaybackTimeRef.current = startAt + buffer.duration;
   }
 
-  function appendRealtimeTranscript(role: "user" | "assistant", text: string) {
+  function appendRealtimeTranscript(sessionId: string, role: "user" | "assistant", text: string) {
     const clean = text.trim();
     if (!clean) return;
     setTranscript((items) => [...items, {
@@ -373,6 +373,10 @@ export default function Home() {
       text: clean,
       time: new Date().toISOString(),
     }]);
+    void requestJson(`/api/v1/sessions/${sessionId}/events`, {
+      method: "POST",
+      body: JSON.stringify({ event_type: "transcript", role, text: clean, data: {} }),
+    }).catch(() => undefined);
   }
 
   function handleRealtimeEvent(event: LiveServerMessage, sessionId: string) {
@@ -384,7 +388,7 @@ export default function Home() {
     }
     if (content?.inputTranscription?.text) {
       setPartialUserText("");
-      appendRealtimeTranscript("user", content.inputTranscription.text);
+      appendRealtimeTranscript(sessionId, "user", content.inputTranscription.text);
     }
     if (content?.outputTranscription?.text) {
       assistantTranscriptBufferRef.current += content.outputTranscription.text;
@@ -394,7 +398,7 @@ export default function Home() {
       if (part.inlineData?.data) playGeminiAudio(part.inlineData.data);
     }
     if (content?.turnComplete && assistantTranscriptBufferRef.current) {
-      appendRealtimeTranscript("assistant", assistantTranscriptBufferRef.current);
+      appendRealtimeTranscript(sessionId, "assistant", assistantTranscriptBufferRef.current);
       assistantTranscriptBufferRef.current = "";
       setPartialAssistantText("");
     }
