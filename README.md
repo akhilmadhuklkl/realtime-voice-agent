@@ -6,7 +6,7 @@ A portfolio project exploring safe, low-latency spoken interaction with an AI ag
 
 ## Project status
 
-Scope and success criteria are recorded in [PROJECT_SCOPE.md](PROJECT_SCOPE.md). The API contract and session lifecycle are defined in [API_CONTRACTS.md](API_CONTRACTS.md). The backend now supports deterministic mock text turns, availability lookup, and booking proposals that require explicit confirmation. Browser voice and persistence are still to come.
+Scope and success criteria are recorded in [PROJECT_SCOPE.md](PROJECT_SCOPE.md). The API contract and session lifecycle are defined in [API_CONTRACTS.md](API_CONTRACTS.md). The local workspace supports mock sessions, browser speech input with a text fallback, transcript display, availability lookup, and booking proposals that require explicit confirmation. Realtime provider integration and persistence are still to come.
 
 ## Planned stack
 
@@ -63,7 +63,7 @@ GitHub Actions runs backend lint, tests, and Python compilation, plus frontend l
 
 - [x] Define API contracts and session lifecycle
 - [x] Build mock provider and appointment tool
-- [ ] Create the browser voice workspace and transcript UI
+- [x] Create the browser voice workspace and transcript UI
 - [ ] Add realtime provider adapter and secure session initialization
 - [ ] Add persistence, migrations, evaluation, and CI
 - [ ] Complete local demo and portfolio documentation

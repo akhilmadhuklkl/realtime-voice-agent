@@ -19,8 +19,13 @@ def reset_mock_services(monkeypatch: pytest.MonkeyPatch) -> None:
 async def _run_booking_flow() -> None:
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-        created = await client.post("/api/v1/sessions", json={"mode": "mock"})
+        created = await client.post(
+            "/api/v1/sessions",
+            json={"mode": "mock"},
+            headers={"Origin": "http://localhost:3000"},
+        )
         assert created.status_code == 201
+        assert created.headers["access-control-allow-origin"] == "http://localhost:3000"
         session = created.json()
         assert session["status"] == "active"
 

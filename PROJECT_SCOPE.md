@@ -63,4 +63,4 @@ Exact compatible dependency versions will be selected and locked during project 
 
 ## Current status
 
-Scope and architecture are recorded. The repository has a local development foundation, baseline CI, versioned session contracts, and a deterministic in-memory mock API for text turns, availability, and confirmation-gated booking. Browser voice, persistence, and full workflow coverage remain to be built.
+Scope and architecture are recorded. The repository has a local development foundation, baseline CI, versioned session contracts, a deterministic in-memory mock API, and a browser workspace with speech input, text fallback, transcript, tool activity, and explicit booking confirmation. Realtime provider integration, persistence, and broader browser workflow coverage remain to be built.

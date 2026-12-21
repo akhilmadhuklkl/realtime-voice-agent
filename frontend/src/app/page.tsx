@@ -1,69 +1,394 @@
-import Image from "next/image";
+"use client";
+
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+type Session = {
+  id: string;
+  mode: "mock" | "realtime";
+  status: "created" | "active" | "ended" | "failed";
+  created_at: string;
+  ended_at: string | null;
+};
+
+type Slot = { id: string; starts_at: string; ends_at: string };
+type Proposal = {
+  id: string;
+  session_id: string;
+  slot: Slot;
+  status: "pending" | "confirmed" | "declined";
+  booking_id: string | null;
+};
+type TurnResult = {
+  session_id: string;
+  user_text: string;
+  assistant_text: string;
+  tool_events: { name: string; status: string; summary: string }[];
+  proposal: Proposal | null;
+};
+type TranscriptItem = {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  time: string;
+};
+
+type SpeechRecognitionAlternative = { transcript: string };
+type SpeechRecognitionResult = ArrayLike<SpeechRecognitionAlternative>;
+type SpeechRecognitionEvent = { resultIndex: number; results: ArrayLike<SpeechRecognitionResult> };
+type SpeechRecognitionLike = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: SpeechRecognitionEvent) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
+type SpeechWindow = Window & {
+  SpeechRecognition?: SpeechRecognitionConstructor;
+  webkitSpeechRecognition?: SpeechRecognitionConstructor;
+};
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...init?.headers },
+  });
+  const data = (await response.json().catch(() => null)) as
+    | (T & { error?: { message?: string } })
+    | null;
+  if (!response.ok) {
+    throw new Error(data?.error?.message ?? `Request failed (${response.status})`);
+  }
+  return data as T;
+}
+
+function Icon({ name, size = 20 }: { name: string; size?: number }) {
+  const common = {
+    width: size,
+    height: size,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.7,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true as const,
+  };
+  const paths: Record<string, ReactNode> = {
+    wave: <><path d="M2 10v4" /><path d="M6 6v12" /><path d="M10 3v18" /><path d="M14 7v10" /><path d="M18 5v14" /><path d="M22 10v4" /></>,
+    mic: <><rect x="9" y="2.5" width="6" height="12" rx="3" /><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5v3M9 21.5h6" /></>,
+    stop: <><rect x="5" y="5" width="14" height="14" rx="3" /></>,
+    calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /><path d="m9 15 2 2 4-4" /></>,
+    sparkle: <><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3Z" /><path d="m19 14 1 2.5 2 1-2 1L19 21l-1-2.5-2-1 2-1 1-2.5Z" /></>,
+    send: <><path d="m22 2-7 20-4-9-9-4 20-7Z" /><path d="M22 2 11 13" /></>,
+    check: <><path d="m5 12 4 4L19 6" /></>,
+    shield: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="m9 12 2 2 4-4" /></>,
+    clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+    arrow: <><path d="M5 12h14M13 6l6 6-6 6" /></>,
+    plus: <><path d="M12 5v14M5 12h14" /></>,
+    close: <><path d="m6 6 12 12M18 6 6 18" /></>,
+  };
+  return <svg {...common}>{paths[name] ?? paths.sparkle}</svg>;
+}
+
+function formatSlot(value: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
+    timeZoneName: "short",
+  }).format(new Date(value));
+}
+
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(
+    new Date(value),
+  );
+}
 
 export default function Home() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [transcript, setTranscript] = useState<TranscriptItem[]>([]);
+  const [slots, setSlots] = useState<Slot[]>([]);
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [toolActivity, setToolActivity] = useState<string[]>([]);
+  const [speakReplies, setSpeakReplies] = useState(true);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const transcriptEndRef = useRef<HTMLDivElement | null>(null);
+
+  const active = session?.status === "active";
+
+  useEffect(() => {
+    transcriptEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [transcript]);
+
+  useEffect(() => () => recognitionRef.current?.stop(), []);
+
+  async function loadAvailability(sessionId: string) {
+    const response = await requestJson<Slot[]>(
+      `/api/v1/sessions/${sessionId}/appointments/availability`,
+    );
+    setSlots(response);
+  }
+
+  async function startSession() {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    setTranscript([]);
+    setToolActivity([]);
+    setProposal(null);
+    try {
+      const started = await requestJson<Session>("/api/v1/sessions", {
+        method: "POST",
+        body: JSON.stringify({ mode: "mock" }),
+      });
+      setSession(started);
+      await loadAvailability(started.id);
+      setTranscript([
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          text: "Hi there. I can look up available appointments and prepare a booking for your review. Try asking me what times are available.",
+          time: new Date().toISOString(),
+        },
+      ]);
+    } catch (caught) {
+      setSession(null);
+      setError(caught instanceof Error ? caught.message : "Could not start a session.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function endSession() {
+    if (!session || !active) return;
+    recognitionRef.current?.stop();
+    setListening(false);
+    setBusy(true);
+    setError(null);
+    try {
+      const ended = await requestJson<Session>(`/api/v1/sessions/${session.id}`, {
+        method: "DELETE",
+      });
+      setSession(ended);
+      setNotice("Session ended. Your local demo state will be cleared when the API restarts.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not end the session.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitText(text: string) {
+    if (!session || !active || !text.trim() || busy) return;
+    const cleanText = text.trim();
+    setDraft("");
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    setTranscript((items) => [
+      ...items,
+      { id: crypto.randomUUID(), role: "user", text: cleanText, time: new Date().toISOString() },
+    ]);
+    try {
+      const turn = await requestJson<TurnResult>(`/api/v1/sessions/${session.id}/turns`, {
+        method: "POST",
+        body: JSON.stringify({ text: cleanText }),
+      });
+      setTranscript((items) => [
+        ...items,
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          text: turn.assistant_text,
+          time: new Date().toISOString(),
+        },
+      ]);
+      if (turn.tool_events.length) {
+        setToolActivity((items) => [
+          ...turn.tool_events.map((event) => `${event.name} · ${event.summary}`),
+          ...items,
+        ]);
+      }
+      if (turn.proposal) {
+        setProposal(turn.proposal);
+        setNotice("Review the exact appointment below. It will only be booked after you confirm.");
+      }
+      if (speakReplies && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(turn.assistant_text));
+      }
+      if (turn.tool_events.some((event) => event.name === "list_availability")) {
+        await loadAvailability(session.id);
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not send your message.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void submitText(draft);
+  }
+
+  function toggleMicrophone() {
+    if (!active || busy) return;
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const speechWindow = window as SpeechWindow;
+    const SpeechRecognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setError("Speech recognition is unavailable in this browser. You can still type a message below.");
+      return;
+    }
+    const recognition = new SpeechRecognition();
+    recognition.lang = "en-US";
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.onresult = (event) => {
+      const result = event.results[event.resultIndex];
+      const recognized = result?.[0]?.transcript?.trim();
+      if (recognized) void submitText(recognized);
+    };
+    recognition.onerror = (event) => {
+      setError(
+        event.error === "not-allowed"
+          ? "Microphone permission was denied. Allow microphone access or use the text box."
+          : `Speech recognition ended (${event.error}). You can try again or type instead.`,
+      );
+      setListening(false);
+    };
+    recognition.onend = () => setListening(false);
+    recognitionRef.current = recognition;
+    setError(null);
+    setListening(true);
+    recognition.start();
+  }
+
+  async function confirmProposal(confirmed: boolean) {
+    if (!session || !proposal || !active || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await requestJson<Proposal>(
+        `/api/v1/sessions/${session.id}/proposals/${proposal.id}/confirm`,
+        { method: "POST", body: JSON.stringify({ confirmed }) },
+      );
+      setProposal(result);
+      setNotice(
+        result.status === "confirmed"
+          ? `Appointment confirmed. Booking reference ${result.booking_id?.slice(0, 8)}.`
+          : "Proposal declined. The appointment time is still available.",
+      );
+      if (result.status === "confirmed") setToolActivity((items) => ["confirm_booking · Booking confirmed", ...items]);
+      await loadAvailability(session.id);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not update the proposal.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <main className="workspace-shell">
+      <aside className="sidebar">
+        <a className="brand" href="#home" aria-label="Resonance home">
+          <span className="brand-mark"><Icon name="wave" size={21} /></span>
+          <span>resonance<span className="brand-period">.</span></span>
+        </a>
+        <div className="sidebar-label">WORKSPACE</div>
+        <nav className="side-nav" aria-label="Workspace navigation">
+          <a className="nav-link selected" href="#conversation"><Icon name="wave" size={18} /> Live session</a>
+          <a className="nav-link muted-link" href="#appointments"><Icon name="calendar" size={18} /> Appointments <span className="soon-tag">MOCK</span></a>
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="local-card">
+            <span className="local-icon"><Icon name="shield" size={17} /></span>
+            <div><strong>Local by design</strong><span>Your demo data stays on this machine.</span></div>
+          </div>
+          <div className="profile-row"><span className="profile-avatar">AM</span><div><strong>Portfolio demo</strong><span>Local workspace</span></div><span className="profile-dots">···</span></div>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+      </aside>
+
+      <section className="main-column" id="home">
+        <header className="topbar">
+          <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>Live session</strong></div>
+          <div className="topbar-right"><span className="build-badge"><i /> MOCK ENVIRONMENT</span><span className="topbar-divider" /><button className="help-link" type="button" onClick={() => setNotice("This demo uses deterministic mock responses. No audio is stored.")}>About this demo <span>↗</span></button></div>
+        </header>
+
+        <div className="content-area">
+          <div className="page-heading">
+            <div><div className="eyebrow"><span className="eyebrow-line" /> CONVERSATIONAL SCHEDULING</div><h1>Your time, <em>well spent.</em></h1><p>Talk through your schedule. We’ll find a time that works.</p></div>
+            <div className="heading-meta"><span className="secure-dot" /> PRIVATE SESSION <span className="meta-divider">·</span> LOCAL DEMO</div>
+          </div>
+
+          <div className="dashboard-grid">
+            <section className="conversation-card" id="conversation" aria-label="Voice conversation">
+              <div className="conversation-head">
+                <div className="assistant-identity"><div className="assistant-avatar"><Icon name="sparkle" size={19} /></div><div><strong>Your scheduling assistant</strong><span><i className={active ? "status-dot live" : "status-dot"} /> {active ? "Ready when you are" : "Waiting for a session"}</span></div></div>
+                <div className="session-chip"><span className={active ? "status-dot live" : "status-dot"} /> {active ? "CONNECTED" : session?.status.toUpperCase() ?? "OFFLINE"}</div>
+              </div>
+
+              <div className="conversation-body">
+                {!session && (
+                  <div className="empty-state">
+                    <div className="empty-orbit"><span className="orbit-ring ring-one" /><span className="orbit-ring ring-two" /><span className="orbit-core"><Icon name="wave" size={28} /></span><span className="orbit-spark spark-a">✳</span><span className="orbit-spark spark-b">✦</span></div>
+                    <span className="empty-kicker">A BETTER WAY TO BOOK</span><h2>Let’s find your<br />next open moment.</h2><p>Start a mock session to explore appointment times<br className="desktop-break" /> and try the voice-first experience.</p><button className="primary-button start-button" onClick={() => void startSession()} disabled={busy}><Icon name="plus" size={17} /> {busy ? "Starting session…" : "Start a session"}<Icon name="arrow" size={16} /></button><span className="no-key-note"><Icon name="shield" size={14} /> No API key needed in mock mode</span></div>
+                )}
+                {session && transcript.length === 0 && <div className="waiting-message"><span className="thinking-orb"><Icon name="sparkle" size={17} /></span><span>Getting things ready…</span></div>}
+                {transcript.map((item) => <article className={`message-row ${item.role}`} key={item.id}><div className={`message-avatar ${item.role}`}>{item.role === "assistant" ? <Icon name="sparkle" size={15} /> : "A"}</div><div className="message-content"><div className="message-meta"><strong>{item.role === "assistant" ? "Assistant" : "You"}</strong><time>{formatTime(item.time)}</time></div><p>{item.text}</p></div></article>)}
+                {busy && active && <div className="typing-indicator" aria-label="Assistant is responding"><i /><i /><i /> <span>Thinking through that</span></div>}
+                <div ref={transcriptEndRef} />
+              </div>
+
+              <div className="composer-wrap">
+                {error && <div className="inline-alert error-alert" role="alert"><span>!</span>{error}<button onClick={() => setError(null)} aria-label="Dismiss error"><Icon name="close" size={14} /></button></div>}
+                {notice && <div className="inline-alert notice-alert" role="status"><Icon name="check" size={15} />{notice}<button onClick={() => setNotice(null)} aria-label="Dismiss notice"><Icon name="close" size={14} /></button></div>}
+                {active ? <form className="composer" onSubmit={onSubmit}><button type="button" className={`mic-button ${listening ? "listening" : ""}`} onClick={toggleMicrophone} disabled={busy} aria-label={listening ? "Stop listening" : "Start voice input"}><Icon name={listening ? "stop" : "mic"} size={19} /></button><input aria-label="Message the scheduling assistant" placeholder={listening ? "Listening…" : "Ask about a time, or type a message…"} value={draft} onChange={(event) => setDraft(event.target.value)} disabled={busy || listening} /><button type="submit" className="send-button" disabled={!draft.trim() || busy} aria-label="Send message"><Icon name="send" size={18} /></button></form> : session ? <div className="ended-bar"><span><Icon name="clock" size={16} /> This session has ended.</span><button onClick={() => void startSession()}>Start another <Icon name="arrow" size={15} /></button></div> : <div className="composer-placeholder"><span><Icon name="mic" size={17} /></span><div><strong>Your conversation starts here</strong><small>Start a session to enable voice and text input</small></div><kbd>↵</kbd></div>}
+                <div className="composer-footer"><span><Icon name="shield" size={13} /> Private and secure</span><label className="speech-toggle"><input type="checkbox" checked={speakReplies} onChange={(event) => setSpeakReplies(event.target.checked)} /><span className="toggle-track" /><span>Read replies aloud</span></label><span className="mock-note">MOCK MODE · TEXT + BROWSER SPEECH</span></div>
+              </div>
+            </section>
+
+            <aside className="details-column">
+              <section className="detail-card session-card">
+                <div className="card-title-row"><div><span className="section-kicker">SESSION</span><h3>Session details</h3></div><span className="detail-icon"><Icon name="wave" size={17} /></span></div>
+                <div className="detail-list"><div><span>Status</span><strong className="detail-status"><i className={active ? "status-dot live" : "status-dot"} /> {active ? "Active" : session?.status === "ended" ? "Ended" : "Not started"}</strong></div><div><span>Mode</span><strong>Mock voice</strong></div><div><span>Session ID</span><strong className="id-value">{session?.id ? `${session.id.slice(0, 8)}…` : "—"}</strong></div><div><span>Audio storage</span><strong>Off by default</strong></div></div>
+                {active ? <button className="end-session-button" onClick={() => void endSession()} disabled={busy}><Icon name="stop" size={15} /> End session</button> : <button className="outline-button" onClick={() => void startSession()} disabled={busy}><Icon name="plus" size={16} /> {busy ? "Starting…" : "Start new session"}</button>}
+              </section>
+
+              <section className="detail-card appointment-card" id="appointments">
+                <div className="card-title-row"><div><span className="section-kicker">YOUR SCHEDULE</span><h3>Open appointments</h3></div><span className="detail-icon lilac"><Icon name="calendar" size={17} /></span></div>
+                {!active ? <div className="card-empty"><span className="mini-empty-icon"><Icon name="calendar" size={19} /></span><p>Start a session to explore<br />available times.</p></div> : slots.length === 0 ? <div className="card-empty"><span className="mini-empty-icon"><Icon name="check" size={19} /></span><p>No open times right now.<br />Ask to check availability again.</p></div> : <div className="slot-list">{slots.slice(0, 4).map((slot) => <div className="slot-row" key={slot.id}><span className="slot-date-mark"><span>{new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" }).format(new Date(slot.starts_at))}</span><strong>{new Intl.DateTimeFormat("en-US", { day: "2-digit", timeZone: "UTC" }).format(new Date(slot.starts_at))}</strong></span><div className="slot-info"><strong>{formatSlot(slot.starts_at)}</strong><span>30 minute appointment</span></div><button type="button" className="slot-add" title={`Ask to book ${slot.id}`} onClick={() => void submitText(`Please book ${slot.id}`)} disabled={busy}><Icon name="plus" size={16} /></button></div>)}</div>}
+                <div className="availability-foot"><span><i className="availability-dot" /> {active ? `${slots.length} times available` : "Mock availability"}</span><span>LOCAL DATA</span></div>
+              </section>
+
+              {proposal && <section className="detail-card proposal-card"><div className="card-title-row"><div><span className="section-kicker">REVIEW REQUIRED</span><h3>Booking proposal</h3></div><span className="proposal-status">{proposal.status}</span></div><div className="proposal-time"><span><Icon name="calendar" size={17} /></span><div><strong>{formatSlot(proposal.slot.starts_at)}</strong><small>30 minutes · Mock appointment</small></div></div>{proposal.status === "pending" && <><p className="confirm-copy">Nothing is booked yet. Confirm this exact time to continue.</p><button className="confirm-button" onClick={() => void confirmProposal(true)} disabled={busy || !active}><Icon name="check" size={16} /> Confirm appointment</button><button className="decline-button" onClick={() => void confirmProposal(false)} disabled={busy || !active}>Decline proposal</button></>}{proposal.status === "confirmed" && <div className="confirmed-banner"><Icon name="check" size={16} /> Confirmed · {proposal.booking_id?.slice(0, 8)}</div>}{proposal.status === "declined" && <div className="declined-banner">Proposal declined. The time remains available.</div>}</section>}
+
+              <section className="activity-card"><div className="activity-heading"><div><span className="section-kicker">BEHIND THE SCENES</span><h3>Tool activity</h3></div><span className="activity-count">{toolActivity.length.toString().padStart(2, "0")}</span></div>{toolActivity.length ? <div className="activity-list">{toolActivity.slice(0, 5).map((activity, index) => <div className="activity-item" key={`${activity}-${index}`}><span className="activity-check"><Icon name="check" size={12} /></span><span>{activity}</span><time>just now</time></div>)}</div> : <p className="activity-empty">Tool calls and booking actions<br />will appear here as they happen.</p>}<div className="safety-caption"><Icon name="shield" size={15} /><span><strong>Confirmation is always yours.</strong><small>Nothing is booked without your approval.</small></span></div></section>
+            </aside>
+          </div>
+          <footer className="page-footer"><span>DESIGNED FOR CONVERSATION <b>·</b> BUILT FOR CLARITY</span><span>LOCAL-FIRST DEMO <i /></span></footer>
         </div>
-      </main>
-    </div>
+      </section>
+    </main>
   );
 }
