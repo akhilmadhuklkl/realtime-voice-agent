@@ -1,0 +1,83 @@
+{
+  "created_at": "2026-12-21T06:30:19.562106+00:00",
+  "model": "gemini-4-live",
+  "dataset_size": 5,
+  "word_error_rate": 0.0,
+  "character_error_rate": 0.0,
+  "exact_match_rate": 1.0,
+  "input_transcript_latency": {
+    "mean_ms": 12266.46,
+    "p95_ms": 44542.36
+  },
+  "response_start_latency": {
+    "mean_ms": 1778.6,
+    "p95_ms": 8066.16
+  },
+  "results": [
+    {
+      "id": "availability",
+      "duration_seconds": 3.85,
+      "reference": "Are there any available appointments this Thursday afternoon?",
+      "hypothesis": "Are there any available appointments this Thursday afternoon?",
+      "word_errors": 0,
+      "reference_word_count": 8,
+      "character_errors": 0,
+      "reference_character_count": 53,
+      "exact_match": true,
+      "input_transcript_latency_ms": 4417.25,
+      "response_start_latency_ms": 245.19
+    },
+    {
+      "id": "specific_time",
+      "duration_seconds": 4.1,
+      "reference": "Please book Tuesday at 2:30 for a 30-minute appointment.",
+      "hypothesis": "Please book Tuesday at 2:30 for a 30-minute appointment.",
+      "word_errors": 0,
+      "reference_word_count": 11,
+      "character_errors": 0,
+      "reference_character_count": 45,
+      "exact_match": true,
+      "input_transcript_latency_ms": 44542.36,
+      "response_start_latency_ms": 8066.16
+    },
+    {
+      "id": "correction",
+      "duration_seconds": 3.63,
+      "reference": "I said Friday morning, not Thursday morning.",
+      "hypothesis": "I said Friday morning. Not Thursday morning.",
+      "word_errors": 0,
+      "reference_word_count": 7,
+      "character_errors": 0,
+      "reference_character_count": 36,
+      "exact_match": true,
+      "input_transcript_latency_ms": 4169.37,
+      "response_start_latency_ms": 322.47
+    },
+    {
+      "id": "confirmation_safety",
+      "duration_seconds": 3.66,
+      "reference": "Do not book anything until I confirm the exact time.",
+      "hypothesis": "Do not book anything until I confirm the exact time.",
+      "word_errors": 0,
+      "reference_word_count": 10,
+      "character_errors": 0,
+      "reference_character_count": 42,
+      "exact_match": true,
+      "input_transcript_latency_ms": 4101.47,
+      "response_start_latency_ms": 110.49
+    },
+    {
+      "id": "reschedule",
+      "duration_seconds": 3.65,
+      "reference": "Can we move my appointment to Monday at 9:00?",
+      "hypothesis": "Can we move my appointment to Monday at 9:00?",
+      "word_errors": 0,
+      "reference_word_count": 10,
+      "character_errors": 0,
+      "reference_character_count": 35,
+      "exact_match": true,
+      "input_transcript_latency_ms": 4101.84,
+      "response_start_latency_ms": 148.69
+    }
+  ]
+}

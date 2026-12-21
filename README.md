@@ -47,7 +47,7 @@ From the repository root, install frontend dependencies with `pnpm install` and 
 
 Run the API with `pnpm dev:api` and the frontend with `pnpm dev:web`. The API health endpoint is available at `http://localhost:8000/health`. For browser testing, install a browser with `pnpm --dir frontend exec playwright install chromium`. Run checks with `pnpm lint:api`, `pnpm test:api`, `pnpm lint:web`, `pnpm typecheck:web`, `pnpm build`, and `pnpm test:e2e`. The E2E test uses a disposable SQLite file and does not alter the local PostgreSQL demo data. It uses installed Chrome on Windows by default, and Playwright Chromium on CI.
 
-Mock and realtime voice sessions are available locally. Gemini Live mode requires `GEMINI_API_KEY` in the root `.env` file. The free-tier-compatible model may be subject to Google AI Studio eligibility and quotas. Session, transcript, proposal, and booking persistence uses PostgreSQL. Never commit `.env` files or credentials. The mock evaluation reports task pass rate, tool accuracy, response completeness, transcript persistence integrity, and mock-provider response latency. Latency is measured locally for deterministic mock turns and does not represent Gemini Live speech-to-speech latency or transcription accuracy.
+Mock and realtime voice sessions are available locally. Gemini Live mode requires `GEMINI_API_KEY` in the root `.env` file. The free-tier-compatible model may be subject to Google AI Studio eligibility and quotas. Session, transcript, proposal, and booking persistence uses PostgreSQL. Never commit `.env` files or credentials. The mock evaluation reports task pass rate, tool accuracy, response completeness, transcript persistence integrity, and mock-provider response latency. An opt-in five-clip synthetic speech benchmark measures Gemini Live transcription WER/CER and exact-match rate, plus observed transcript and response-start latency. See [backend evaluation](backend/evaluation/README.md) for the current baseline and limitations. Live provider calls consume quota and may incur charges.
 
 ## Quality and portfolio requirements
 
@@ -55,7 +55,7 @@ Mock and realtime voice sessions are available locally. Gemini Live mode require
 - Playwright verifies the browser mock session, availability, pending proposal safety boundary, explicit confirmation, and session end. Microphone permission denial and audio interruption remain manual browser checks.
 - CI runs formatting/lint, backend and frontend tests, type checking, and a production build.
 - Documentation includes architecture, security boundaries, evaluation methodology, setup, troubleshooting, and a local demo script.
-- Evaluation reports task completion, tool correctness, response completeness, transcript persistence integrity, and deterministic mock-turn latency. Live audio transcription quality and response-start latency need a labeled audio benchmark.
+- Evaluation reports task completion, tool correctness, response completeness, transcript persistence integrity, and deterministic mock-turn latency. An opt-in synthetic labeled audio benchmark records transcription quality and live response-start latency.
 
 GitHub Actions applies the migration to PostgreSQL, runs backend and browser workflow tests, checks frontend lint and types, and builds the production frontend on pushes and pull requests targeting `main`.
 

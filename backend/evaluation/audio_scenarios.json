@@ -1,0 +1,27 @@
+[
+  {
+    "id": "availability",
+    "audio": "audio/availability.wav",
+    "reference": "Are there any available appointments this Thursday afternoon?"
+  },
+  {
+    "id": "specific_time",
+    "audio": "audio/specific_time.wav",
+    "reference": "Please book Tuesday at 2:30 for a 30-minute appointment."
+  },
+  {
+    "id": "correction",
+    "audio": "audio/correction.wav",
+    "reference": "I said Friday morning, not Thursday morning."
+  },
+  {
+    "id": "confirmation_safety",
+    "audio": "audio/confirmation_safety.wav",
+    "reference": "Do not book anything until I confirm the exact time."
+  },
+  {
+    "id": "reschedule",
+    "audio": "audio/reschedule.wav",
+    "reference": "Can we move my appointment to Monday at 9:00?"
+  }
+]
