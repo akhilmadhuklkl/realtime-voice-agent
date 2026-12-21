@@ -1,9 +1,11 @@
-"""OpenAI Realtime unified WebRTC signaling adapter."""
+"""Google Gemini Live API ephemeral-token adapter."""
 
-import json
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
-import httpx
+from google import genai
+from google.genai import types
 
 
 class RealtimeProviderError(Exception):
@@ -11,94 +13,87 @@ class RealtimeProviderError(Exception):
 
 
 class RealtimeProviderNotConfigured(RealtimeProviderError):
-    """Raised when a server-side OpenAI API key is unavailable."""
+    """Raised when the server-side Gemini API key is unavailable."""
 
 
-class OpenAIRealtimeProvider:
-    """Create WebRTC call answers without exposing the standard API key."""
+class GeminiRealtimeProvider:
+    """Mint short-lived, single-use browser credentials for Gemini Live."""
 
     def __init__(
         self,
         api_key: str | None,
-        model: str = "gpt-realtime-2.1",
-        client_factory: Callable[[], httpx.AsyncClient] | None = None,
+        model: str = "gemini-4-live",
+        client_factory: Callable[..., Any] | None = None,
     ) -> None:
         self._api_key = api_key.strip() if api_key else ""
         self._model = model
-        self._client_factory = client_factory or (
-            lambda: httpx.AsyncClient(timeout=httpx.Timeout(25.0))
-        )
+        self._client_factory = client_factory or genai.Client
 
-    def _session_config(self) -> dict[str, object]:
-        return {
-            "type": "realtime",
-            "model": self._model,
-            "instructions": (
+    @staticmethod
+    def _live_config() -> types.LiveConnectConfig:
+        return types.LiveConnectConfig(
+            response_modalities=["AUDIO"],
+            input_audio_transcription=types.AudioTranscriptionConfig(),
+            output_audio_transcription=types.AudioTranscriptionConfig(),
+            system_instruction=(
                 "You are a warm, concise appointment scheduling assistant. Use the provided "
                 "availability and proposal tools for schedule data. Never claim a booking is "
                 "complete before the user confirms the exact proposal in the app. Do not treat "
                 "spoken agreement as sufficient confirmation. Explain that the app will ask for "
                 "a separate confirmation."
             ),
-            "audio": {
-                "input": {
-                    "turn_detection": {"type": "server_vad"},
-                    "transcription": {"model": "gpt-live-transcribe"},
-                },
-                "output": {"voice": "marin"},
-            },
-            "tools": [
-                {
-                    "type": "function",
-                    "name": "list_availability",
-                    "description": "Check currently available mock appointment times.",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {},
-                        "additionalProperties": False,
-                    },
-                },
-                {
-                    "type": "function",
-                    "name": "propose_booking",
-                    "description": (
-                        "Prepare a booking proposal for one available slot. This does not book it."
-                    ),
-                    "parameters": {
-                        "type": "object",
-                        "properties": {"slot_id": {"type": "string"}},
-                        "required": ["slot_id"],
-                        "additionalProperties": False,
-                    },
-                },
+            tools=[
+                types.Tool(
+                    function_declarations=[
+                        types.FunctionDeclaration(
+                            name="list_availability",
+                            description="Check currently available mock appointment times.",
+                            parameters=types.Schema(type="OBJECT", properties={}),
+                        ),
+                        types.FunctionDeclaration(
+                            name="propose_booking",
+                            description=(
+                                "Prepare a booking proposal for one available slot. "
+                                "This does not book it."
+                            ),
+                            parameters=types.Schema(
+                                type="OBJECT",
+                                properties={"slot_id": types.Schema(type="STRING")},
+                                required=["slot_id"],
+                            ),
+                        ),
+                    ]
+                )
             ],
-            "tool_choice": "auto",
-        }
+        )
 
-    async def create_answer(self, offer_sdp: str) -> str:
-        """Send the browser SDP offer to OpenAI and return its SDP answer."""
+    async def create_ephemeral_token(self) -> str:
+        """Return one opaque short-lived token. The permanent key stays server-side."""
         if not self._api_key:
             raise RealtimeProviderNotConfigured
-        if not offer_sdp.strip() or len(offer_sdp) > 100_000:
-            raise ValueError("The SDP offer is empty or too large")
-
-        headers = {"Authorization": f"Bearer {self._api_key}"}
-        form_fields = {
-            "sdp": (None, offer_sdp),
-            "session": (None, json.dumps(self._session_config())),
-        }
+        client = None
         try:
-            async with self._client_factory() as client:
-                response = await client.post(
-                    "https://api.openai.com/v1/realtime/calls",
-                    headers=headers,
-                    files=form_fields,
+            client = self._client_factory(
+                api_key=self._api_key,
+                http_options={"api_version": "v1alpha"},
+            )
+            token = await client.aio.auth_tokens.create(
+                config=types.CreateAuthTokenConfig(
+                    uses=1,
+                    expire_time=datetime.now(UTC) + timedelta(minutes=10),
+                    new_session_expire_time=datetime.now(UTC) + timedelta(minutes=1),
+                    live_connect_constraints=types.LiveConnectConstraints(
+                        model=f"models/{self._model}", config=self._live_config()
+                    ),
                 )
-        except httpx.TimeoutException as error:
-            raise RealtimeProviderError("Realtime provider timed out") from error
-        except httpx.RequestError as error:
-            raise RealtimeProviderError("Realtime provider could not be reached") from error
-
-        if not response.is_success or not response.text.strip():
-            raise RealtimeProviderError("Realtime provider rejected session initialization")
-        return response.text
+            )
+        except Exception as error:
+            raise RealtimeProviderError("Gemini could not issue a session token") from error
+        finally:
+            if client is not None:
+                close_client = getattr(client.aio, "aclose", None)
+                if close_client is not None:
+                    await close_client()
+        if not token.name:
+            raise RealtimeProviderError("Gemini returned an empty session token")
+        return token.name

@@ -6,7 +6,7 @@ import pytest
 import app.main as main_module
 from app.main import app
 from app.mock_services import AppointmentTool, InMemorySessionStore, MockVoiceProvider
-from app.realtime_provider import OpenAIRealtimeProvider
+from app.realtime_provider import GeminiRealtimeProvider
 
 
 @pytest.fixture(autouse=True)
@@ -15,7 +15,7 @@ def reset_mock_services(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(main_module, "sessions", InMemorySessionStore())
     monkeypatch.setattr(main_module, "appointments", appointment_tool)
     monkeypatch.setattr(main_module, "mock_provider", MockVoiceProvider(appointment_tool))
-    monkeypatch.setattr(main_module, "realtime_provider", OpenAIRealtimeProvider(None))
+    monkeypatch.setattr(main_module, "realtime_provider", GeminiRealtimeProvider(None))
 
 
 async def _run_booking_flow() -> None:
@@ -123,7 +123,7 @@ async def _test_realtime_mode_requires_backend_api_key() -> None:
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         preflight = await client.options(
-            "/api/v1/sessions/test/realtime-offer",
+            "/api/v1/sessions/test/realtime-credentials",
             headers={
                 "Origin": "http://localhost:3000",
                 "Access-Control-Request-Method": "POST",
@@ -137,9 +137,7 @@ async def _test_realtime_mode_requires_backend_api_key() -> None:
         assert created.json()["status"] == "created"
         session_id = created.json()["id"]
         response = await client.post(
-            f"/api/v1/sessions/{session_id}/realtime-offer",
-            content="v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\n",
-            headers={"Content-Type": "application/sdp"},
+            f"/api/v1/sessions/{session_id}/realtime-credentials",
         )
         session = await client.get(f"/api/v1/sessions/{session_id}")
 
@@ -153,10 +151,10 @@ def test_realtime_mode_requires_backend_api_key() -> None:
     asyncio.run(_test_realtime_mode_requires_backend_api_key())
 
 
-async def _test_realtime_call_and_backend_tool_boundary() -> None:
+async def _test_realtime_token_and_backend_tool_boundary() -> None:
     class ProviderStub:
-        async def create_answer(self, _offer: str) -> str:
-            return "v=0\r\no=provider 1 1 IN IP4 0.0.0.0\r\n"
+        async def create_ephemeral_token(self) -> str:
+            return "auth_tokens/fake-single-use-token"
 
     main_module.realtime_provider = ProviderStub()
     transport = httpx.ASGITransport(app=app)
@@ -164,13 +162,12 @@ async def _test_realtime_call_and_backend_tool_boundary() -> None:
         created = await client.post("/api/v1/sessions", json={"mode": "realtime"})
         session_id = created.json()["id"]
         connected = await client.post(
-            f"/api/v1/sessions/{session_id}/realtime-offer",
-            content="v=0\r\no=browser 1 1 IN IP4 0.0.0.0\r\n",
-            headers={"Content-Type": "application/sdp"},
+            f"/api/v1/sessions/{session_id}/realtime-credentials",
         )
         assert connected.status_code == 200
-        assert connected.headers["content-type"].startswith("application/sdp")
-        assert "server-secret" not in connected.text
+        assert connected.headers["cache-control"] == "no-store"
+        assert connected.json()["token"] == "auth_tokens/fake-single-use-token"
+        assert "api_key" not in connected.json()
         slots_result = await client.post(
             f"/api/v1/sessions/{session_id}/tools",
             json={"name": "list_availability", "arguments": {}},
@@ -188,4 +185,4 @@ async def _test_realtime_call_and_backend_tool_boundary() -> None:
 
 
 def test_realtime_call_uses_backend_tools_and_keeps_booking_pending() -> None:
-    asyncio.run(_test_realtime_call_and_backend_tool_boundary())
+    asyncio.run(_test_realtime_token_and_backend_tool_boundary())

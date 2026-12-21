@@ -6,7 +6,7 @@ This index records decisions that shape the project. Decisions can be revisited 
 
 ### ADR-0001: Use browser WebRTC for live voice sessions
 
-- **Status:** Accepted for the local MVP
+- **Status:** Superseded by ADR-0006
 - **Decision:** Use browser WebRTC for realtime microphone audio and generated speech. Use the associated realtime event channel for transcript and turn events.
 - **Reason:** The project focuses on interactive speech, responsive turn-taking, and interruption behavior in a browser.
 - **Boundary:** The browser sends its SDP offer to FastAPI. FastAPI proxies the unified WebRTC handshake with its server-only API key and returns the SDP answer. The standard key is never sent to the browser.
@@ -35,10 +35,17 @@ This index records decisions that shape the project. Decisions can be revisited 
 
 ### ADR-0005: Use the unified WebRTC session handshake
 
-- **Status:** Accepted for the local Realtime integration
+- **Status:** Superseded by ADR-0006
 - **Decision:** The browser sends its WebRTC SDP offer to FastAPI. FastAPI sends a server-owned session configuration and the offer to OpenAI's `/v1/realtime/calls` endpoint, then returns the SDP answer. The browser does not receive a standard or ephemeral API key.
 - **Reason:** This keeps the long-lived credential on the backend and lets the backend set fixed model instructions and an allowlisted tool set during session initialization.
 - **Consequence:** FastAPI handles one provider request during connection setup and must return sanitized errors. Voice media and realtime events then travel between the browser and OpenAI over WebRTC.
+
+### ADR-0006: Use Gemini Live with a backend-minted ephemeral token
+
+- **Status:** Accepted for the local Realtime integration
+- **Decision:** Use Google Gemini Live over its stateful WebSocket protocol. FastAPI mints a single-use short-lived token restricted to the configured model and server-owned instructions and tools. The browser uses the Google Gen AI SDK and never receives the permanent API key.
+- **Reason:** The project is moving to a free-tier-compatible Live model for initial experimentation. Google documents the `gemini-4-live` model for free-tier projects in the legacy Live API. This project uses that documented Live WebSocket route.
+- **Consequence:** The browser handles PCM capture, playback, and provider events. Free-tier eligibility and quotas depend on the Google AI Studio project. OpenAI may be added as another provider later behind the same app-level tool policy.
 
 ## Proposed and deferred
 

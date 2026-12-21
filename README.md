@@ -6,13 +6,13 @@ A portfolio project exploring safe, low-latency spoken interaction with an AI ag
 
 ## Project status
 
-Scope and success criteria are recorded in [PROJECT_SCOPE.md](PROJECT_SCOPE.md). The API contract and session lifecycle are defined in [API_CONTRACTS.md](API_CONTRACTS.md). The local workspace supports mock sessions, browser speech input with a text fallback, transcript display, availability lookup, and booking proposals that require explicit confirmation. Realtime provider integration and persistence are still to come.
+Scope and success criteria are recorded in [PROJECT_SCOPE.md](PROJECT_SCOPE.md). The API contract and session lifecycle are defined in [API_CONTRACTS.md](API_CONTRACTS.md). The local workspace supports mock sessions, browser speech input with a text fallback, transcript display, availability lookup, and booking proposals that require explicit confirmation. The local workspace now supports Gemini Live realtime voice through server-minted ephemeral tokens. Persistence remains to come.
 
 ## Planned stack
 
 - Next.js 16, React 19, TypeScript, and Tailwind CSS
 - Python 3.13+, FastAPI, and Pydantic
-- OpenAI Realtime API over browser WebRTC for speech-to-speech interaction
+- Google Gemini Live API over browser WebSocket for speech-to-speech interaction
 - PostgreSQL, SQLAlchemy 2, and Alembic for persistent session and booking data
 - pytest and Ruff for backend checks, Vitest for frontend unit tests, and Playwright for browser flows
 - Docker Compose for local supporting services
@@ -43,11 +43,11 @@ See [API_CONTRACTS.md](API_CONTRACTS.md) for session endpoints, lifecycle rules,
 
 Prerequisites: Python 3.13+, Node.js 22 LTS, pnpm 11, uv, Docker Desktop, and an API key for live provider testing. Mock mode should work without a provider key.
 
-From the repository root, install frontend dependencies with `pnpm install` and backend dependencies with `uv --cache-dir backend/.uv-cache --directory backend sync --group dev`. Copy `.env.example` to `.env` for local settings. Realtime mode needs `OPENAI_API_KEY` in the root `.env` file. Keep it backend-only and never use a `NEXT_PUBLIC_` variable for it. Start PostgreSQL with `docker compose up -d postgres` when working on persistence.
+From the repository root, install frontend dependencies with `pnpm install` and backend dependencies with `uv --cache-dir backend/.uv-cache --directory backend sync --group dev`. Copy `.env.example` to `.env` for local settings. Realtime mode needs `GEMINI_API_KEY` in the root `.env` file. Keep it backend-only and never use a `NEXT_PUBLIC_` variable for it. Start PostgreSQL with `docker compose up -d postgres` when working on persistence.
 
 Run the API with `pnpm dev:api` and the frontend with `pnpm dev:web`. The API health endpoint is available at `http://localhost:8000/health`. Run the initial checks with `pnpm lint:api`, `pnpm test:api`, `pnpm lint:web`, `pnpm typecheck:web`, and `pnpm build`.
 
-Mock and realtime voice sessions are available locally. Live Realtime mode requires `OPENAI_API_KEY` in the root `.env` file. Persistent session and booking storage remain to be implemented. Never commit `.env` files or credentials.
+Mock and realtime voice sessions are available locally. Gemini Live mode requires `GEMINI_API_KEY` in the root `.env` file. The free-tier-compatible model may be subject to Google AI Studio eligibility and quotas. Persistent session and booking storage remain to be implemented. Never commit `.env` files or credentials.
 
 ## Quality and portfolio requirements
 

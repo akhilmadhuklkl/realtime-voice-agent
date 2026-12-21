@@ -26,7 +26,7 @@ The completed local MVP will allow a user to:
 
 - The backend owns appointment validation, authorization, and booking changes.
 - The agent cannot create or change an appointment until the user explicitly confirms the proposed action.
-- The standard provider API key stays on the backend. Realtime WebRTC SDP negotiation is proxied by FastAPI. Browser microphone audio is sent directly to the configured realtime provider only after the user starts a realtime session.
+- The permanent provider API key stays on the backend. FastAPI mints a short-lived, single-use Gemini Live token, and browser microphone audio is streamed to Gemini only after the user starts a realtime session.
 - Tests and examples use synthetic appointments and conversations. Do not commit real credentials, personal audio, or private transcripts.
 - The application will communicate uncertainty, permission failures, and provider errors clearly.
 
@@ -53,7 +53,7 @@ The completed local MVP will allow a user to:
 
 - Next.js 16, React 19, TypeScript, and Tailwind CSS
 - Python 3.13+, FastAPI, and Pydantic
-- OpenAI Realtime API over browser WebRTC for live speech-to-speech sessions
+- Google Gemini Live API over browser WebSocket for live speech-to-speech sessions
 - A provider adapter with deterministic mock mode
 - PostgreSQL, SQLAlchemy 2, and Alembic
 - pytest and Ruff, Vitest, and Playwright
@@ -63,4 +63,4 @@ Exact compatible dependency versions will be selected and locked during project 
 
 ## Current status
 
-Scope and architecture are recorded. The repository has baseline CI, versioned session contracts, a deterministic in-memory mock API, a browser workspace with mock and realtime voice modes, server-owned realtime tools, transcript display, and explicit booking confirmation. PostgreSQL persistence and broader browser workflow coverage remain to be built.
+Scope and architecture are recorded. The repository has baseline CI, versioned session contracts, a deterministic in-memory mock API, a browser workspace with mock and Gemini Live realtime voice modes, server-owned tools, transcript display, and explicit booking confirmation. PostgreSQL persistence and broader browser workflow coverage remain to be built.

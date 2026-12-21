@@ -1,5 +1,6 @@
 "use client";
 
+import { GoogleGenAI, type LiveServerMessage, type Session as GeminiSession } from "@google/genai";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -33,16 +34,6 @@ type TranscriptItem = {
   text: string;
   time: string;
 };
-type RealtimeEvent = {
-  type?: string;
-  transcript?: string;
-  delta?: string;
-  call_id?: string;
-  name?: string;
-  arguments?: string;
-  response?: { output?: { type?: string; call_id?: string; name?: string; arguments?: string }[] };
-};
-
 type SpeechRecognitionAlternative = { transcript: string };
 type SpeechRecognitionResult = ArrayLike<SpeechRecognitionAlternative>;
 type SpeechRecognitionEvent = { resultIndex: number; results: ArrayLike<SpeechRecognitionResult> };
@@ -140,10 +131,15 @@ export default function Home() {
   const [speakReplies, setSpeakReplies] = useState(true);
   const [microphoneMuted, setMicrophoneMuted] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  const peerRef = useRef<RTCPeerConnection | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
-  const dataChannelRef = useRef<RTCDataChannel | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const liveSessionRef = useRef<GeminiSession | null>(null);
+  const inputContextRef = useRef<AudioContext | null>(null);
+  const outputContextRef = useRef<AudioContext | null>(null);
+  const inputNodeRef = useRef<AudioWorkletNode | null>(null);
+  const nextPlaybackTimeRef = useRef(0);
+  const inputBufferRef = useRef<Float32Array>(new Float32Array(0));
+  const playbackSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
+  const assistantTranscriptBufferRef = useRef("");
   const handledToolCallsRef = useRef<Set<string>>(new Set());
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -171,8 +167,17 @@ export default function Home() {
     setPartialAssistantText("");
     setToolActivity([]);
     setProposal(null);
+    handledToolCallsRef.current.clear();
+    inputBufferRef.current = new Float32Array(0);
+    assistantTranscriptBufferRef.current = "";
     let createdSession: Session | null = null;
     try {
+      if (selectedMode === "realtime") {
+        inputContextRef.current = new AudioContext();
+        outputContextRef.current = new AudioContext({ sampleRate: 24000 });
+        void inputContextRef.current.resume();
+        void outputContextRef.current.resume();
+      }
       const started = await requestJson<Session>("/api/v1/sessions", {
         method: "POST",
         body: JSON.stringify({ mode: selectedMode }),
@@ -206,75 +211,157 @@ export default function Home() {
   }
 
   function closeRealtimeConnection() {
-    dataChannelRef.current?.close();
-    dataChannelRef.current = null;
-    peerRef.current?.close();
-    peerRef.current = null;
+    liveSessionRef.current?.close();
+    liveSessionRef.current = null;
+    for (const source of playbackSourcesRef.current) source.stop();
+    playbackSourcesRef.current.clear();
+    inputNodeRef.current?.disconnect();
+    inputNodeRef.current = null;
+    void inputContextRef.current?.close();
+    inputContextRef.current = null;
+    void outputContextRef.current?.close();
+    outputContextRef.current = null;
+    nextPlaybackTimeRef.current = 0;
+    inputBufferRef.current = new Float32Array(0);
+    assistantTranscriptBufferRef.current = "";
     mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
     mediaStreamRef.current = null;
-    if (audioRef.current) audioRef.current.srcObject = null;
     setListening(false);
     setMicrophoneMuted(false);
   }
 
   async function connectRealtime(started: Session) {
-    const peer = new RTCPeerConnection();
-    peerRef.current = peer;
-    peer.ontrack = (event) => {
-      if (audioRef.current && event.streams[0]) {
-        audioRef.current.srcObject = event.streams[0];
-        void audioRef.current.play().catch(() => {
-          setNotice("The live session is connected. Use your browser’s audio controls if playback is blocked.");
-        });
-      }
-    };
+    const credentials = await requestJson<{ token: string; model: string }>(
+      `/api/v1/sessions/${started.id}/realtime-credentials`,
+      { method: "POST" },
+    );
+    const ai = new GoogleGenAI({ apiKey: credentials.token, httpOptions: { apiVersion: "v1alpha" } });
+    let resolveSetup!: () => void;
+    let rejectSetup!: (error: Error) => void;
+    let setupComplete = false;
+    const setupReady = new Promise<void>((resolve, reject) => {
+      resolveSetup = resolve;
+      rejectSetup = reject;
+    });
+    const session = await ai.live.connect({
+      model: credentials.model,
+      callbacks: {
+        onopen: () => setNotice("Gemini Live is completing its session setup…"),
+        onmessage: (message) => {
+          if (message.setupComplete && !setupComplete) {
+            setupComplete = true;
+            resolveSetup();
+          }
+          handleRealtimeEvent(message, started.id);
+        },
+        onerror: () => {
+          const error = new Error("Gemini Live reported a connection error. Try restarting the session.");
+          rejectSetup(error);
+          setError(error.message);
+        },
+        onclose: () => {
+          setListening(false);
+          if (!setupComplete) rejectSetup(new Error("Gemini Live closed before setup completed."));
+        },
+      },
+    });
+    liveSessionRef.current = session;
+    let setupTimeout = 0;
+    try {
+      await Promise.race([
+        setupReady,
+        new Promise<never>((_resolve, reject) => {
+          setupTimeout = window.setTimeout(
+            () => reject(new Error("Gemini Live session setup timed out. Please try again.")),
+            15_000,
+          );
+        }),
+      ]);
+    } finally {
+      window.clearTimeout(setupTimeout);
+    }
     const mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
     mediaStreamRef.current = mediaStream;
-    mediaStream.getAudioTracks().forEach((track) => peer.addTrack(track, mediaStream));
-    const channel = peer.createDataChannel("oai-events");
-    dataChannelRef.current = channel;
-    channel.onmessage = (message) => {
-      try {
-        handleRealtimeEvent(JSON.parse(message.data) as RealtimeEvent, started.id);
-      } catch {
-        setError("A Realtime event could not be read. The session may need to be restarted.");
+    const inputContext = inputContextRef.current ?? new AudioContext();
+    const outputContext = outputContextRef.current ?? new AudioContext({ sampleRate: 24000 });
+    inputContextRef.current = inputContext;
+    outputContextRef.current = outputContext;
+    await Promise.all([
+      inputContext.audioWorklet.addModule("/pcm-capture-processor.js"),
+      inputContext.resume(),
+      outputContext.resume(),
+    ]);
+    const source = inputContext.createMediaStreamSource(mediaStream);
+    const inputNode = new AudioWorkletNode(inputContext, "pcm-capture-processor");
+    inputNodeRef.current = inputNode;
+    inputNode.port.onmessage = (event: MessageEvent<Float32Array>) => {
+      if (!mediaStream.getAudioTracks()[0]?.enabled || liveSessionRef.current !== session) return;
+      const samples = downsampleTo16k(event.data, inputContext.sampleRate);
+      const combined = new Float32Array(inputBufferRef.current.length + samples.length);
+      combined.set(inputBufferRef.current);
+      combined.set(samples, inputBufferRef.current.length);
+      let offset = 0;
+      while (combined.length - offset >= 1600) {
+        session.sendRealtimeInput({
+          audio: {
+            data: encodePcm16(combined.subarray(offset, offset + 1600)),
+            mimeType: "audio/pcm;rate=16000",
+          },
+        });
+        offset += 1600;
       }
+      inputBufferRef.current = combined.slice(offset);
     };
-    channel.onerror = () => setError("The Realtime event channel disconnected.");
-    channel.onopen = () => setNotice("Realtime audio is connected. You can speak or type a message.");
-
-    const offer = await peer.createOffer();
-    await peer.setLocalDescription(offer);
-    if (!offer.sdp) throw new Error("The browser did not create a WebRTC offer.");
-    const response = await fetch(`${API_URL}/api/v1/sessions/${started.id}/realtime-offer`, {
-      method: "POST",
-      headers: { "Content-Type": "application/sdp" },
-      body: offer.sdp,
-    });
-    if (!response.ok) {
-      const body = (await response.json().catch(() => null)) as
-        | { error?: { message?: string } }
-        | null;
-      throw new Error(body?.error?.message ?? `Realtime connection failed (${response.status}).`);
-    }
-    const answerSdp = await response.text();
-    await peer.setRemoteDescription({ type: "answer", sdp: answerSdp });
-    await new Promise<void>((resolve, reject) => {
-      if (channel.readyState === "open") {
-        resolve();
-        return;
-      }
-      const timeout = window.setTimeout(() => reject(new Error("Realtime event channel did not open.")), 15_000);
-      channel.addEventListener("open", () => {
-        window.clearTimeout(timeout);
-        resolve();
-      }, { once: true });
-      channel.addEventListener("error", () => {
-        window.clearTimeout(timeout);
-        reject(new Error("The Realtime event channel could not be opened."));
-      }, { once: true });
-    });
+    source.connect(inputNode);
+    inputNode.connect(inputContext.destination);
     setSession({ ...started, status: "active" });
+    setListening(true);
+  }
+
+  function downsampleTo16k(samples: Float32Array, sourceRate: number): Float32Array {
+    const ratio = sourceRate / 16000;
+    const output = new Float32Array(Math.floor(samples.length / ratio));
+    for (let index = 0; index < output.length; index += 1) {
+      const start = Math.floor(index * ratio);
+      const end = Math.min(Math.floor((index + 1) * ratio), samples.length);
+      let sum = 0;
+      for (let sample = start; sample < end; sample += 1) sum += samples[sample] ?? 0;
+      output[index] = end > start ? sum / (end - start) : 0;
+    }
+    return output;
+  }
+
+  function encodePcm16(samples: Float32Array): string {
+    const bytes = new Uint8Array(samples.length * 2);
+    const view = new DataView(bytes.buffer);
+    for (let index = 0; index < samples.length; index += 1) {
+      const value = Math.max(-1, Math.min(1, samples[index] ?? 0));
+      view.setInt16(index * 2, value < 0 ? value * 32768 : value * 32767, true);
+    }
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary);
+  }
+
+  function playGeminiAudio(encoded: string) {
+    const context = outputContextRef.current;
+    if (!context) return;
+    const binary = atob(encoded);
+    const pcm = new Int16Array(binary.length / 2);
+    for (let index = 0; index < pcm.length; index += 1) {
+      pcm[index] = (binary.charCodeAt(index * 2) | (binary.charCodeAt(index * 2 + 1) << 8)) << 16 >> 16;
+    }
+    const buffer = context.createBuffer(1, pcm.length, 24000);
+    const channel = buffer.getChannelData(0);
+    for (let index = 0; index < pcm.length; index += 1) channel[index] = (pcm[index] ?? 0) / 32768;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    playbackSourcesRef.current.add(source);
+    source.onended = () => playbackSourcesRef.current.delete(source);
+    const startAt = Math.max(context.currentTime + 0.02, nextPlaybackTimeRef.current);
+    source.start(startAt);
+    nextPlaybackTimeRef.current = startAt + buffer.duration;
   }
 
   function appendRealtimeTranscript(role: "user" | "assistant", text: string) {
@@ -288,57 +375,58 @@ export default function Home() {
     }]);
   }
 
-  function handleRealtimeEvent(event: RealtimeEvent, sessionId: string) {
-    if (event.type === "conversation.item.input_audio_transcription.delta" && event.delta) {
-      setPartialUserText((text) => text + event.delta);
+  function handleRealtimeEvent(event: LiveServerMessage, sessionId: string) {
+    const content = event.serverContent;
+    if (content?.interrupted) {
+      for (const source of playbackSourcesRef.current) source.stop();
+      playbackSourcesRef.current.clear();
+      nextPlaybackTimeRef.current = outputContextRef.current?.currentTime ?? 0;
     }
-    if (event.type === "conversation.item.input_audio_transcription.completed" && event.transcript) {
+    if (content?.inputTranscription?.text) {
       setPartialUserText("");
-      appendRealtimeTranscript("user", event.transcript);
+      appendRealtimeTranscript("user", content.inputTranscription.text);
     }
-    if (event.type === "response.output_audio_transcript.delta" && event.delta) {
-      setPartialAssistantText((text) => text + event.delta);
+    if (content?.outputTranscription?.text) {
+      assistantTranscriptBufferRef.current += content.outputTranscription.text;
+      setPartialAssistantText(assistantTranscriptBufferRef.current);
     }
-    if (event.type === "response.output_audio_transcript.done" && event.transcript) {
+    for (const part of content?.modelTurn?.parts ?? []) {
+      if (part.inlineData?.data) playGeminiAudio(part.inlineData.data);
+    }
+    if (content?.turnComplete && assistantTranscriptBufferRef.current) {
+      appendRealtimeTranscript("assistant", assistantTranscriptBufferRef.current);
+      assistantTranscriptBufferRef.current = "";
       setPartialAssistantText("");
-      appendRealtimeTranscript("assistant", event.transcript);
     }
-    if (event.type === "error") {
-      setError("The Realtime provider reported an error. Please try again or return to mock mode.");
-    }
-    if (event.type === "response.done") {
-      const calls = event.response?.output?.filter((item) => item.type === "function_call") ?? [];
-      void executeRealtimeTools(sessionId, calls);
+    if (event.toolCall?.functionCalls?.length) {
+      void executeRealtimeTools(sessionId, event.toolCall.functionCalls);
     }
   }
 
   async function executeRealtimeTools(
     sessionId: string,
-    calls: { call_id?: string; name?: string; arguments?: string }[],
+    calls: { id?: string; name?: string; args?: Record<string, unknown> }[],
   ) {
-    let handledAny = false;
+    const responses: { id: string; name: string; response: Record<string, unknown> }[] = [];
     for (const call of calls) {
-      if (!call.call_id || !call.name || !call.arguments) continue;
-      await executeRealtimeTool(sessionId, call.call_id, call.name, call.arguments, false);
-      handledAny = true;
+      if (!call.id || !call.name) continue;
+      responses.push(await executeRealtimeTool(sessionId, call.id, call.name, call.args ?? {}));
     }
-    if (handledAny && dataChannelRef.current?.readyState === "open") {
-      dataChannelRef.current.send(JSON.stringify({ type: "response.create" }));
-    }
+    if (responses.length) liveSessionRef.current?.sendToolResponse({ functionResponses: responses });
   }
 
   async function executeRealtimeTool(
     sessionId: string,
     callId: string,
     name: string,
-    rawArguments: string,
-    requestNextResponse = true,
-  ) {
-    if (handledToolCallsRef.current.has(callId)) return;
+    argumentsValue: Record<string, unknown>,
+  ): Promise<{ id: string; name: string; response: Record<string, unknown> }> {
+    if (handledToolCallsRef.current.has(callId)) {
+      return { id: callId, name, response: { status: "already_processed" } };
+    }
     handledToolCallsRef.current.add(callId);
-    let output: unknown;
+    let output: Record<string, unknown>;
     try {
-      const argumentsValue = JSON.parse(rawArguments) as Record<string, unknown>;
       const result = await requestJson<{
         result: Record<string, unknown>;
         tool_event: { name: string; status: string; summary: string };
@@ -358,14 +446,7 @@ export default function Home() {
       output = { error: caught instanceof Error ? caught.message : "Tool request failed." };
       setError(caught instanceof Error ? caught.message : "The appointment tool could not complete that request.");
     }
-    const channel = dataChannelRef.current;
-    if (channel?.readyState === "open") {
-      channel.send(JSON.stringify({
-        type: "conversation.item.create",
-        item: { type: "function_call_output", call_id: callId, output: JSON.stringify(output) },
-      }));
-      if (requestNextResponse) channel.send(JSON.stringify({ type: "response.create" }));
-    }
+    return { id: callId, name, response: output };
   }
 
   async function endSession() {
@@ -400,17 +481,13 @@ export default function Home() {
       { id: crypto.randomUUID(), role: "user", text: cleanText, time: new Date().toISOString() },
     ]);
     if (session.mode === "realtime") {
-      const channel = dataChannelRef.current;
-      if (!channel || channel.readyState !== "open") {
-        setError("The Realtime event channel is not ready. Try reconnecting the session.");
+      const liveSession = liveSessionRef.current;
+      if (!liveSession) {
+        setError("The Gemini Live session is not ready. Try reconnecting the session.");
         setBusy(false);
         return;
       }
-      channel.send(JSON.stringify({
-        type: "conversation.item.create",
-        item: { type: "message", role: "user", content: [{ type: "input_text", text: cleanText }] },
-      }));
-      channel.send(JSON.stringify({ type: "response.create" }));
+      liveSession.sendRealtimeInput({ text: cleanText });
       setBusy(false);
       return;
     }
@@ -549,7 +626,7 @@ export default function Home() {
       <section className="main-column" id="home">
         <header className="topbar">
           <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>Live session</strong></div>
-          <div className="topbar-right"><span className="build-badge"><i /> {session?.mode === "realtime" ? "OPENAI REALTIME" : "LOCAL MOCK"}</span><span className="topbar-divider" /><button className="help-link" type="button" onClick={() => setNotice("Mock mode uses browser speech services when you use voice input. Realtime mode sends microphone audio directly to OpenAI using WebRTC. Your main API key stays on the backend. The app does not persist raw audio.")}>About this demo <span>↗</span></button></div>
+          <div className="topbar-right"><span className="build-badge"><i /> {session?.mode === "realtime" ? "GEMINI LIVE" : "LOCAL MOCK"}</span><span className="topbar-divider" /><button className="help-link" type="button" onClick={() => setNotice("Mock mode uses browser speech services when you use voice input. Realtime mode sends microphone audio directly to Google Gemini Live using a short-lived session token. Your permanent Gemini API key stays on the backend. The app does not persist raw audio.")}>About this demo <span>↗</span></button></div>
         </header>
 
         <div className="content-area">
@@ -569,7 +646,7 @@ export default function Home() {
                 {!session && (
                   <div className="empty-state">
                     <div className="empty-orbit"><span className="orbit-ring ring-one" /><span className="orbit-ring ring-two" /><span className="orbit-core"><Icon name="wave" size={28} /></span><span className="orbit-spark spark-a">✳</span><span className="orbit-spark spark-b">✦</span></div>
-                    <span className="empty-kicker">A BETTER WAY TO BOOK</span><h2>Let’s find your<br />next open moment.</h2><p>Start a session to explore appointment times<br className="desktop-break" /> and try the voice-first experience.</p><div className="mode-picker" role="group" aria-label="Choose voice mode"><button className={selectedMode === "mock" ? "mode-option selected" : "mode-option"} onClick={() => setSelectedMode("mock")}><Icon name="sparkle" size={15} /><span>Mock</span></button><button className={selectedMode === "realtime" ? "mode-option selected" : "mode-option"} onClick={() => setSelectedMode("realtime")}><Icon name="wave" size={15} /><span>Realtime</span></button></div><button className="primary-button start-button" onClick={() => void startSession()} disabled={busy}><Icon name="plus" size={17} /> {busy ? "Starting session…" : selectedMode === "realtime" ? "Connect with AI" : "Start a mock session"}<Icon name="arrow" size={16} /></button><span className="no-key-note"><Icon name="shield" size={14} /> {selectedMode === "realtime" ? "Microphone audio streams to OpenAI · backend API key required" : "No API key needed in mock mode"}</span></div>
+                    <span className="empty-kicker">A BETTER WAY TO BOOK</span><h2>Let’s find your<br />next open moment.</h2><p>Start a session to explore appointment times<br className="desktop-break" /> and try the voice-first experience.</p><div className="mode-picker" role="group" aria-label="Choose voice mode"><button className={selectedMode === "mock" ? "mode-option selected" : "mode-option"} onClick={() => setSelectedMode("mock")}><Icon name="sparkle" size={15} /><span>Mock</span></button><button className={selectedMode === "realtime" ? "mode-option selected" : "mode-option"} onClick={() => setSelectedMode("realtime")}><Icon name="wave" size={15} /><span>Realtime</span></button></div><button className="primary-button start-button" onClick={() => void startSession()} disabled={busy}><Icon name="plus" size={17} /> {busy ? "Starting session…" : selectedMode === "realtime" ? "Connect with AI" : "Start a mock session"}<Icon name="arrow" size={16} /></button><span className="no-key-note"><Icon name="shield" size={14} /> {selectedMode === "realtime" ? "Gemini Live · backend Gemini API key required" : "No API key needed in mock mode"}</span></div>
                 )}
                 {session && transcript.length === 0 && <div className="waiting-message"><span className="thinking-orb"><Icon name="sparkle" size={17} /></span><span>Getting things ready…</span></div>}
                 {transcript.map((item) => <article className={`message-row ${item.role}`} key={item.id}><div className={`message-avatar ${item.role}`}>{item.role === "assistant" ? <Icon name="sparkle" size={15} /> : "A"}</div><div className="message-content"><div className="message-meta"><strong>{item.role === "assistant" ? "Assistant" : "You"}</strong><time>{formatTime(item.time)}</time></div><p>{item.text}</p></div></article>)}
@@ -583,15 +660,14 @@ export default function Home() {
                 {error && <div className="inline-alert error-alert" role="alert"><span>!</span>{error}<button onClick={() => setError(null)} aria-label="Dismiss error"><Icon name="close" size={14} /></button></div>}
                 {notice && <div className="inline-alert notice-alert" role="status"><Icon name="check" size={15} />{notice}<button onClick={() => setNotice(null)} aria-label="Dismiss notice"><Icon name="close" size={14} /></button></div>}
                 {active ? <form className="composer" onSubmit={onSubmit}><button type="button" className={`mic-button ${listening ? "listening" : ""}`} onClick={toggleMicrophone} disabled={busy} aria-label={session?.mode === "realtime" ? microphoneMuted ? "Unmute microphone" : "Mute microphone" : listening ? "Stop listening" : "Start voice input"}><Icon name={listening ? "stop" : "mic"} size={19} /></button><input aria-label="Message the scheduling assistant" placeholder={listening && session?.mode === "mock" ? "Listening…" : session?.mode === "realtime" ? "Speak or type to your live AI assistant…" : "Ask about a time, or type a message…"} value={draft} onChange={(event) => setDraft(event.target.value)} disabled={busy || (listening && session?.mode === "mock")} /><button type="submit" className="send-button" disabled={!draft.trim() || busy} aria-label="Send message"><Icon name="send" size={18} /></button></form> : session ? <div className="ended-bar"><span><Icon name="clock" size={16} /> This session has ended.</span><button onClick={() => void startSession()}>Start another <Icon name="arrow" size={15} /></button></div> : <div className="composer-placeholder"><span><Icon name="mic" size={17} /></span><div><strong>Your conversation starts here</strong><small>Start a session to enable voice and text input</small></div><kbd>↵</kbd></div>}
-                <div className="composer-footer"><span><Icon name="shield" size={13} /> {session?.mode === "realtime" ? "Live audio · not stored by app" : "App does not store audio"}</span>{session?.mode !== "realtime" && <label className="speech-toggle"><input type="checkbox" checked={speakReplies} onChange={(event) => setSpeakReplies(event.target.checked)} /><span className="toggle-track" /><span>Read replies aloud</span></label>}<span className="mock-note">{session?.mode === "realtime" ? "WEBRTC · OPENAI REALTIME" : "MOCK · BROWSER SPEECH SERVICE"}</span></div>
-                <audio ref={audioRef} autoPlay className="remote-audio" />
+                <div className="composer-footer"><span><Icon name="shield" size={13} /> {session?.mode === "realtime" ? "Live audio · not stored by app" : "App does not store audio"}</span>{session?.mode !== "realtime" && <label className="speech-toggle"><input type="checkbox" checked={speakReplies} onChange={(event) => setSpeakReplies(event.target.checked)} /><span className="toggle-track" /><span>Read replies aloud</span></label>}<span className="mock-note">{session?.mode === "realtime" ? "GEMINI LIVE · WEBSOCKET" : "MOCK · BROWSER SPEECH SERVICE"}</span></div>
               </div>
             </section>
 
             <aside className="details-column">
               <section className="detail-card session-card">
                 <div className="card-title-row"><div><span className="section-kicker">SESSION</span><h3>Session details</h3></div><span className="detail-icon"><Icon name="wave" size={17} /></span></div>
-                <div className="detail-list"><div><span>Status</span><strong className="detail-status"><i className={active ? "status-dot live" : "status-dot"} /> {active ? "Active" : session?.status === "created" ? "Connecting" : session?.status === "failed" ? "Failed" : session?.status === "ended" ? "Ended" : "Not started"}</strong></div><div><span>Mode</span><strong>{(session?.mode ?? selectedMode) === "realtime" ? "OpenAI Realtime" : "Mock voice"}</strong></div><div><span>Session ID</span><strong className="id-value">{session?.id ? `${session.id.slice(0, 8)}…` : "—"}</strong></div><div><span>Audio storage</span><strong>Off by default</strong></div></div>
+                <div className="detail-list"><div><span>Status</span><strong className="detail-status"><i className={active ? "status-dot live" : "status-dot"} /> {active ? "Active" : session?.status === "created" ? "Connecting" : session?.status === "failed" ? "Failed" : session?.status === "ended" ? "Ended" : "Not started"}</strong></div><div><span>Mode</span><strong>{(session?.mode ?? selectedMode) === "realtime" ? "Gemini Live" : "Mock voice"}</strong></div><div><span>Session ID</span><strong className="id-value">{session?.id ? `${session.id.slice(0, 8)}…` : "—"}</strong></div><div><span>Audio storage</span><strong>Off by default</strong></div></div>
                 {active ? <button className="end-session-button" onClick={() => void endSession()} disabled={busy}><Icon name="stop" size={15} /> End session</button> : <button className="outline-button" onClick={() => void startSession()} disabled={busy}><Icon name="plus" size={16} /> {busy ? "Starting…" : "Start new session"}</button>}
               </section>
 

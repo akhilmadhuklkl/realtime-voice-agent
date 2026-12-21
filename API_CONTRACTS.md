@@ -1,6 +1,6 @@
 # API Contracts and Session Lifecycle
 
-This document defines the first version of the local application API. Executable request and response models live in `backend/app/contracts.py`. Session, mock turn, WebRTC signaling, availability, Realtime tool, and confirmation routes are implemented in `backend/app/main.py`.
+This document defines the first version of the local application API. Executable request and response models live in `backend/app/contracts.py`. Session, mock turn, Gemini Live credential, availability, tool, and confirmation routes are implemented in `backend/app/main.py`.
 
 ## Conventions
 
@@ -23,7 +23,7 @@ Request body
 { "mode": "mock" }
 ```
 
-`mode` accepts `mock` or `realtime` and defaults to `mock`. Mock mode starts active. Realtime mode returns `created` while the browser negotiates WebRTC.
+`mode` accepts `mock` or `realtime` and defaults to `mock`. Mock mode starts active. Realtime mode returns `created` while the backend mints a Gemini Live token.
 
 Successful response uses HTTP `201 Created` and returns
 
@@ -39,11 +39,17 @@ Successful response uses HTTP `201 Created` and returns
 
 Mock adapter startup is synchronous, so a successful creation response is already `active`. `created` remains part of the lifecycle contract for adapters that require asynchronous startup.
 
-### Connect a Realtime session
+### Create Gemini Live session credentials
 
-`POST /api/v1/sessions/{session_id}/realtime-offer` accepts the browser’s SDP offer as raw `application/sdp` and returns the provider SDP answer as `application/sdp`. FastAPI sends the offer and fixed server-owned session configuration to OpenAI’s unified WebRTC endpoint. `OPENAI_API_KEY` is read only by the backend. The browser never receives the standard API key or an ephemeral client key. A successful handshake moves the session from `created` to `active`. Missing configuration returns `503 provider_not_configured`; provider failure returns a sanitized `502 provider_unavailable` and marks the session failed.
+`POST /api/v1/sessions/{session_id}/realtime-credentials` returns a single-use, short-lived Gemini Live token and the selected model. `GEMINI_API_KEY` is used only by the backend. The browser never receives the permanent key. The default model is `gemini-4-live`, Google’s documented free-tier-compatible Live model. Availability and quota are subject to Google AI Studio account and project eligibility.
 
-The `OPENAI_REALTIME_MODEL` setting defaults to `gpt-realtime-2.1`. The browser establishes the peer connection and data channel, then sends text or microphone audio directly to the provider. The backend’s SDP handshake remains the trust boundary for initialization.
+Successful response
+
+```json
+{ "token": "auth_tokens/opaque-short-lived-value", "model": "gemini-4-live" }
+```
+
+The response uses `Cache-Control: no-store`. The token is restricted to the configured model and server-owned audio, instruction, and tool configuration. Missing key returns `503 provider_not_configured`. Token creation failure returns a sanitized `502 provider_unavailable` and marks the session failed. The browser then connects to Gemini Live over its stateful WebSocket protocol using the official Google Gen AI SDK.
 
 ### Read a session
 
@@ -79,7 +85,7 @@ Only `confirmed: true` books the proposed slot and returns a `booking_id`. `fals
 
 ### Execute a Realtime scheduling tool
 
-`POST /api/v1/sessions/{session_id}/tools` accepts only `list_availability` and `propose_booking` calls from an active realtime session. The backend validates the tool name and arguments, executes the existing appointment tool, and returns a result for the WebRTC data channel. Booking proposals remain pending. The frontend returns the tool result to the model, while the user confirms or declines through the separate confirmation endpoint above. This keeps booking authority on the backend even though provider events arrive in the browser.
+`POST /api/v1/sessions/{session_id}/tools` accepts only `list_availability` and `propose_booking` calls from an active realtime session. The backend validates the tool name and arguments, executes the existing appointment tool, and returns a result for the Gemini Live WebSocket. Booking proposals remain pending. The frontend returns the tool result to the model, while the user confirms or declines through the separate confirmation endpoint above. This keeps booking authority on the backend even though provider events arrive in the browser.
 
 ## Lifecycle
 
@@ -101,7 +107,7 @@ Transition rules are executable through `can_transition_session` and covered by 
 
 ## Realtime event envelope
 
-Realtime provider event payloads remain provider-specific and arrive on the WebRTC data channel. The browser currently interprets audio transcript deltas and completed function-call events. If a normalized, persisted application event stream is added later, it will use this envelope
+Realtime provider event payloads remain Gemini-specific and arrive on the Live WebSocket. The browser currently interprets input and output transcription events and function-call events. If a normalized, persisted application event stream is added later, it will use this envelope
 
 ```json
 {
@@ -124,4 +130,4 @@ The first mock implementation supports only new bookings. Changing and cancellin
 
 ## Error codes
 
-Initial stable codes are `invalid_request`, `invalid_sdp_offer`, `invalid_tool_arguments`, `invalid_session_mode`, `session_not_found`, `session_not_active`, `session_not_ready`, `proposal_not_found`, `slot_unavailable`, `provider_not_configured`, `provider_unavailable`, `session_failed`, and `internal_error`. HTTP status codes are `400` for invalid requests, `404` for unknown resources, `409` for state conflicts, `502` for provider failures, `503` for missing server configuration, and `500` for unexpected server failures. Retryable is true only when the same request may succeed later without changing its meaning.
+Initial stable codes are `invalid_request`, `invalid_tool_arguments`, `invalid_session_mode`, `session_not_found`, `session_not_active`, `session_not_ready`, `proposal_not_found`, `slot_unavailable`, `provider_not_configured`, `provider_unavailable`, `session_failed`, and `internal_error`. HTTP status codes are `400` for invalid requests, `404` for unknown resources, `409` for state conflicts, `502` for provider failures, `503` for missing server configuration, and `500` for unexpected server failures. Retryable is true only when the same request may succeed later without changing its meaning.

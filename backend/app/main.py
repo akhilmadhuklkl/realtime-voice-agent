@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from fastapi import Body, FastAPI, HTTPException, Request, Response, status
+from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -34,7 +34,7 @@ from app.mock_services import (
     SlotUnavailableError,
 )
 from app.realtime_provider import (
-    OpenAIRealtimeProvider,
+    GeminiRealtimeProvider,
     RealtimeProviderError,
     RealtimeProviderNotConfigured,
 )
@@ -54,9 +54,9 @@ app.add_middleware(
 sessions = InMemorySessionStore()
 appointments = AppointmentTool()
 mock_provider = MockVoiceProvider(appointments)
-realtime_provider = OpenAIRealtimeProvider(
-    settings.openai_api_key.get_secret_value() if settings.openai_api_key else None,
-    settings.openai_realtime_model,
+realtime_provider = GeminiRealtimeProvider(
+    settings.gemini_api_key.get_secret_value() if settings.gemini_api_key else None,
+    settings.gemini_live_model,
 )
 
 
@@ -115,12 +115,9 @@ async def create_session(payload: CreateSessionRequest | None = None) -> Session
     return sessions.create(session_request.mode)
 
 
-@app.post("/api/v1/sessions/{session_id}/realtime-offer", response_class=Response)
-async def connect_realtime(
-    session_id: UUID,
-    offer_sdp: str = Body(media_type="application/sdp", max_length=100_000),
-) -> Response:
-    """Exchange a browser SDP offer with OpenAI using the backend-only API key."""
+@app.post("/api/v1/sessions/{session_id}/realtime-credentials")
+async def create_realtime_credentials(session_id: UUID) -> dict[str, str]:
+    """Create a single-use Gemini token without exposing the permanent API key."""
     try:
         session = sessions.get(session_id)
     except SessionNotFoundError:
@@ -134,7 +131,7 @@ async def connect_realtime(
             },
         )
     try:
-        answer_sdp = await realtime_provider.create_answer(offer_sdp)
+        token = await realtime_provider.create_ephemeral_token()
         active_session = sessions.activate(session_id)
     except RealtimeProviderNotConfigured as error:
         sessions.fail(session_id)
@@ -142,14 +139,8 @@ async def connect_realtime(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={
                 "code": "provider_not_configured",
-                "message": "Realtime mode needs OPENAI_API_KEY in the backend environment.",
+                "message": "Realtime mode needs GEMINI_API_KEY in the backend environment.",
             },
-        ) from error
-    except ValueError as error:
-        sessions.fail(session_id)
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "invalid_sdp_offer", "message": "The WebRTC offer is invalid."},
         ) from error
     except RealtimeProviderError as error:
         sessions.fail(session_id)
@@ -169,9 +160,8 @@ async def connect_realtime(
                 "message": "The session ended while the realtime connection was starting.",
             },
         ) from error
-    return Response(
-        content=answer_sdp,
-        media_type="application/sdp",
+    return JSONResponse(
+        content={"token": token, "model": settings.gemini_live_model},
         headers={"Cache-Control": "no-store", "X-Session-Status": active_session.status.value},
     )
 

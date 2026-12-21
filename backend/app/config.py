@@ -17,8 +17,8 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    openai_api_key: SecretStr | None = None
-    openai_realtime_model: str = "gpt-realtime-2.1"
+    gemini_api_key: SecretStr | None = None
+    gemini_live_model: str = "gemini-4-live"
 
 
 settings = Settings()

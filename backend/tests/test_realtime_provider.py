@@ -1,45 +1,51 @@
 import asyncio
+from types import SimpleNamespace
 
-import httpx
 import pytest
 
-from app.realtime_provider import OpenAIRealtimeProvider, RealtimeProviderNotConfigured
+from app.realtime_provider import (
+    GeminiRealtimeProvider,
+    RealtimeProviderNotConfigured,
+)
 
 
-async def _provider_returns_sdp_answer() -> None:
-    observed: dict[str, str] = {}
+async def _provider_mints_one_use_token() -> None:
+    observed: dict[str, object] = {}
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        observed["url"] = str(request.url)
-        observed["authorization"] = request.headers.get("authorization", "")
-        observed["content_type"] = request.headers.get("content-type", "")
-        observed["body"] = request.content.decode("utf-8")
-        return httpx.Response(201, text="v=0\r\no=provider 2 2 IN IP4 0.0.0.0\r\n")
+    class TokenClient:
+        def __init__(self, **kwargs: object) -> None:
+            observed["client"] = kwargs
+            self.aio = SimpleNamespace(auth_tokens=self)
 
-    transport = httpx.MockTransport(respond)
-    provider = OpenAIRealtimeProvider(
-        "server-secret",
-        client_factory=lambda: httpx.AsyncClient(transport=transport),
+        async def create(self, *, config: object) -> SimpleNamespace:
+            observed["config"] = config
+            return SimpleNamespace(name="auth_tokens/temporary-secret")
+
+    provider = GeminiRealtimeProvider("server-secret", client_factory=TokenClient)
+    token = await provider.create_ephemeral_token()
+
+    assert token == "auth_tokens/temporary-secret"
+    assert observed["client"] == {
+        "api_key": "server-secret",
+        "http_options": {"api_version": "v1alpha"},
+    }
+    config = observed["config"]
+    assert config.uses == 1
+    assert config.live_connect_constraints.model == "models/gemini-4-live"
+    assert config.live_connect_constraints.config.response_modalities == ["AUDIO"]
+    assert config.live_connect_constraints.config.tools[0].function_declarations[1].name == (
+        "propose_booking"
     )
 
-    answer = await provider.create_answer("v=0\r\no=browser 1 1 IN IP4 0.0.0.0\r\n")
 
-    assert answer.startswith("v=0")
-    assert observed["url"] == "https://api.openai.com/v1/realtime/calls"
-    assert observed["authorization"] == "Bearer server-secret"
-    assert "multipart/form-data" in observed["content_type"]
-    assert "gpt-realtime-2.1" in observed["body"]
-    assert "propose_booking" in observed["body"]
-
-
-def test_provider_uses_server_credential_and_sends_configured_offer() -> None:
-    asyncio.run(_provider_returns_sdp_answer())
+def test_provider_mints_locked_one_use_ephemeral_token() -> None:
+    asyncio.run(_provider_mints_one_use_token())
 
 
 async def _provider_without_key_fails_closed() -> None:
-    provider = OpenAIRealtimeProvider(None)
+    provider = GeminiRealtimeProvider(None)
     with pytest.raises(RealtimeProviderNotConfigured):
-        await provider.create_answer("v=0\r\n")
+        await provider.create_ephemeral_token()
 
 
 def test_provider_without_key_does_not_make_a_request() -> None:
