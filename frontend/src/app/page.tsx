@@ -608,6 +608,7 @@ export default function Home() {
 
   return (
     <main className="workspace-shell">
+      <a className="skip-link" href="#conversation">Skip to voice conversation</a>
       <aside className="sidebar">
         <a className="brand" href="#home" aria-label="Resonance home">
           <span className="brand-mark"><Icon name="wave" size={21} /></span>
@@ -640,7 +641,7 @@ export default function Home() {
           </div>
 
           <div className="dashboard-grid">
-            <section className="conversation-card" id="conversation" aria-label="Voice conversation">
+            <section className="conversation-card" id="conversation" aria-label="Voice conversation" tabIndex={-1}>
               <div className="conversation-head">
                 <div className="assistant-identity"><div className="assistant-avatar"><Icon name="sparkle" size={19} /></div><div><strong>Your scheduling assistant</strong><span><i className={active ? "status-dot live" : "status-dot"} /> {active ? "Ready when you are" : "Waiting for a session"}</span></div></div>
                 <div className="session-chip"><span className={active ? "status-dot live" : "status-dot"} /> {active ? "CONNECTED" : session?.status.toUpperCase() ?? "OFFLINE"}</div>
@@ -650,7 +651,7 @@ export default function Home() {
                 {!session && (
                   <div className="empty-state">
                     <div className="empty-orbit"><span className="orbit-ring ring-one" /><span className="orbit-ring ring-two" /><span className="orbit-core"><Icon name="wave" size={28} /></span><span className="orbit-spark spark-a">✳</span><span className="orbit-spark spark-b">✦</span></div>
-                    <span className="empty-kicker">A BETTER WAY TO BOOK</span><h2>Let’s find your<br />next open moment.</h2><p>Start a session to explore appointment times<br className="desktop-break" /> and try the voice-first experience.</p><div className="mode-picker" role="group" aria-label="Choose voice mode"><button className={selectedMode === "mock" ? "mode-option selected" : "mode-option"} onClick={() => setSelectedMode("mock")}><Icon name="sparkle" size={15} /><span>Mock</span></button><button className={selectedMode === "realtime" ? "mode-option selected" : "mode-option"} onClick={() => setSelectedMode("realtime")}><Icon name="wave" size={15} /><span>Realtime</span></button></div><button className="primary-button start-button" onClick={() => void startSession()} disabled={busy}><Icon name="plus" size={17} /> {busy ? "Starting session…" : selectedMode === "realtime" ? "Connect with AI" : "Start a mock session"}<Icon name="arrow" size={16} /></button><span className="no-key-note"><Icon name="shield" size={14} /> {selectedMode === "realtime" ? "Gemini Live · backend Gemini API key required" : "No API key needed in mock mode"}</span></div>
+                    <span className="empty-kicker">A BETTER WAY TO BOOK</span><h2>Let’s find your<br />next open moment.</h2><p>Start a session to explore appointment times<br className="desktop-break" /> and try the voice-first experience.</p><div className="mode-picker" role="group" aria-label="Choose voice mode"><button type="button" aria-pressed={selectedMode === "mock"} className={selectedMode === "mock" ? "mode-option selected" : "mode-option"} onClick={() => setSelectedMode("mock")}><Icon name="sparkle" size={15} /><span>Mock</span></button><button type="button" aria-pressed={selectedMode === "realtime"} className={selectedMode === "realtime" ? "mode-option selected" : "mode-option"} onClick={() => setSelectedMode("realtime")}><Icon name="wave" size={15} /><span>Realtime</span></button></div><button className="primary-button start-button" onClick={() => void startSession()} disabled={busy}><Icon name="plus" size={17} /> {busy ? "Starting session…" : selectedMode === "realtime" ? "Connect with AI" : "Start a mock session"}<Icon name="arrow" size={16} /></button><span className="no-key-note"><Icon name="shield" size={14} /> {selectedMode === "realtime" ? "Gemini Live · backend Gemini API key required" : "No API key needed in mock mode"}</span></div>
                 )}
                 {session && transcript.length === 0 && <div className="waiting-message"><span className="thinking-orb"><Icon name="sparkle" size={17} /></span><span>Getting things ready…</span></div>}
                 {transcript.map((item) => <article className={`message-row ${item.role}`} key={item.id}><div className={`message-avatar ${item.role}`}>{item.role === "assistant" ? <Icon name="sparkle" size={15} /> : "A"}</div><div className="message-content"><div className="message-meta"><strong>{item.role === "assistant" ? "Assistant" : "You"}</strong><time>{formatTime(item.time)}</time></div><p>{item.text}</p></div></article>)}

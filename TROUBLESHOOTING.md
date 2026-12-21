@@ -29,6 +29,7 @@ This guide covers the local development setup. Deployment and production operati
 - Install frontend dependencies with `pnpm install` and backend dependencies with `uv --cache-dir backend/.uv-cache --directory backend sync --locked --no-install-project --group dev`.
 - Install Playwright Chromium with `pnpm --dir frontend exec playwright install chromium` when running outside the configured Windows Chrome path.
 - The E2E test starts its own API and Next.js servers and uses a disposable SQLite database. Close other processes using the configured test ports if startup fails.
+- If the default test ports are occupied, set `E2E_API_PORT` and `E2E_WEB_PORT` to available local ports before running `pnpm test:e2e`.
 
 ## Evaluation commands
 

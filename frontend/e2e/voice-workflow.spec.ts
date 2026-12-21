@@ -92,3 +92,22 @@ test("new mock speech replies cancel previous playback", async ({ page }) => {
   const calls = await page.evaluate(() => window.__speechCalls ?? []);
   expect(calls).toEqual(["cancel", "speak", "cancel", "speak"]);
 });
+
+test("keyboard users can skip to the conversation and hear the selected mode", async ({ page }) => {
+  await page.goto("/");
+  const skipLink = page.getByRole("link", { name: "Skip to voice conversation" });
+
+  await page.keyboard.press("Tab");
+  await expect(skipLink).toBeFocused();
+  await expect(skipLink).toBeInViewport();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("region", { name: "Voice conversation" })).toBeFocused();
+
+  const mockMode = page.getByRole("button", { name: "Mock", exact: true });
+  const realtimeMode = page.getByRole("button", { name: "Realtime", exact: true });
+  await expect(mockMode).toHaveAttribute("aria-pressed", "true");
+  await expect(realtimeMode).toHaveAttribute("aria-pressed", "false");
+  await realtimeMode.click();
+  await expect(mockMode).toHaveAttribute("aria-pressed", "false");
+  await expect(realtimeMode).toHaveAttribute("aria-pressed", "true");
+});
