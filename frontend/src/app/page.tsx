@@ -323,7 +323,7 @@ export default function Home() {
         <div className="sidebar-bottom">
           <div className="local-card">
             <span className="local-icon"><Icon name="shield" size={17} /></span>
-            <div><strong>Local by design</strong><span>Your demo data stays on this machine.</span></div>
+            <div><strong>Local app data</strong><span>Session and booking state stays in the local API.</span></div>
           </div>
           <div className="profile-row"><span className="profile-avatar">AM</span><div><strong>Portfolio demo</strong><span>Local workspace</span></div><span className="profile-dots">···</span></div>
         </div>
@@ -332,7 +332,7 @@ export default function Home() {
       <section className="main-column" id="home">
         <header className="topbar">
           <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>Live session</strong></div>
-          <div className="topbar-right"><span className="build-badge"><i /> MOCK ENVIRONMENT</span><span className="topbar-divider" /><button className="help-link" type="button" onClick={() => setNotice("This demo uses deterministic mock responses. No audio is stored.")}>About this demo <span>↗</span></button></div>
+          <div className="topbar-right"><span className="build-badge"><i /> MOCK ENVIRONMENT</span><span className="topbar-divider" /><button className="help-link" type="button" onClick={() => setNotice("The app uses deterministic mock responses and does not store raw audio. Browser speech recognition may process audio according to your browser’s speech service and privacy settings.")}>About this demo <span>↗</span></button></div>
         </header>
 
         <div className="content-area">
@@ -364,7 +364,7 @@ export default function Home() {
                 {error && <div className="inline-alert error-alert" role="alert"><span>!</span>{error}<button onClick={() => setError(null)} aria-label="Dismiss error"><Icon name="close" size={14} /></button></div>}
                 {notice && <div className="inline-alert notice-alert" role="status"><Icon name="check" size={15} />{notice}<button onClick={() => setNotice(null)} aria-label="Dismiss notice"><Icon name="close" size={14} /></button></div>}
                 {active ? <form className="composer" onSubmit={onSubmit}><button type="button" className={`mic-button ${listening ? "listening" : ""}`} onClick={toggleMicrophone} disabled={busy} aria-label={listening ? "Stop listening" : "Start voice input"}><Icon name={listening ? "stop" : "mic"} size={19} /></button><input aria-label="Message the scheduling assistant" placeholder={listening ? "Listening…" : "Ask about a time, or type a message…"} value={draft} onChange={(event) => setDraft(event.target.value)} disabled={busy || listening} /><button type="submit" className="send-button" disabled={!draft.trim() || busy} aria-label="Send message"><Icon name="send" size={18} /></button></form> : session ? <div className="ended-bar"><span><Icon name="clock" size={16} /> This session has ended.</span><button onClick={() => void startSession()}>Start another <Icon name="arrow" size={15} /></button></div> : <div className="composer-placeholder"><span><Icon name="mic" size={17} /></span><div><strong>Your conversation starts here</strong><small>Start a session to enable voice and text input</small></div><kbd>↵</kbd></div>}
-                <div className="composer-footer"><span><Icon name="shield" size={13} /> Private and secure</span><label className="speech-toggle"><input type="checkbox" checked={speakReplies} onChange={(event) => setSpeakReplies(event.target.checked)} /><span className="toggle-track" /><span>Read replies aloud</span></label><span className="mock-note">MOCK MODE · TEXT + BROWSER SPEECH</span></div>
+                <div className="composer-footer"><span><Icon name="shield" size={13} /> App does not store audio</span><label className="speech-toggle"><input type="checkbox" checked={speakReplies} onChange={(event) => setSpeakReplies(event.target.checked)} /><span className="toggle-track" /><span>Read replies aloud</span></label><span className="mock-note">MOCK MODE · BROWSER SPEECH SERVICE</span></div>
               </div>
             </section>
 
