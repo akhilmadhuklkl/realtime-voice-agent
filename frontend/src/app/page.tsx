@@ -235,7 +235,7 @@ export default function Home() {
       `/api/v1/sessions/${started.id}/realtime-credentials`,
       { method: "POST" },
     );
-    const ai = new GoogleGenAI({ apiKey: credentials.token, httpOptions: { apiVersion: "v1alpha" } });
+    const ai = new GoogleGenAI({ apiKey: credentials.token, httpOptions: { apiVersion: "v1beta" } });
     let resolveSetup!: () => void;
     let rejectSetup!: (error: Error) => void;
     let setupComplete = false;
