@@ -63,7 +63,7 @@ Mock and realtime voice sessions are available locally. Gemini Live mode require
 ## Quality and portfolio requirements
 
 - Automated tests cover tool validation, confirmation rules, provider adapter behavior, and failure paths.
-- Playwright verifies the browser mock session, availability, pending proposal safety boundary, explicit confirmation, and session end. Microphone permission denial and audio interruption remain manual browser checks.
+- Playwright verifies the browser mock session, availability, pending proposal safety boundary, explicit confirmation, session end, the browser speech-permission-denied recovery, and mock speech playback cancellation. Actual Gemini Live microphone permission denial and provider-driven audio interruption remain manual browser checks.
 - CI runs formatting/lint, backend and frontend tests, type checking, and a production build.
 - Documentation includes architecture, security boundaries, evaluation methodology, setup, troubleshooting, and a local demo script.
 - Evaluation reports task completion, tool correctness, response completeness, transcript persistence integrity, and deterministic mock-turn latency. An opt-in synthetic labeled audio benchmark records transcription quality and live response-start latency.
