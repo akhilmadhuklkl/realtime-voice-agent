@@ -55,6 +55,8 @@ The voice and appointment workflows are not implemented yet. Never commit `.env`
 - Documentation will include architecture, threat boundaries, evaluation methodology, setup, troubleshooting, and a short demo script.
 - Evaluation will report task completion, tool correctness, response-start latency, and transcript quality for a documented test set.
 
+GitHub Actions runs backend lint, tests, and Python compilation, plus frontend lint, type checking, and production build on pushes and pull requests targeting `main`.
+
 ## Roadmap
 
 - [ ] Define API contracts and session lifecycle
