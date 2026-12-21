@@ -35,21 +35,7 @@ See [PROJECT_SCOPE.md](PROJECT_SCOPE.md) for the complete use case, safety bound
 
 ## Architecture
 
-```text
-Next.js browser workspace
-  ├─ microphone and speaker via WebRTC
-  ├─ transcript and session controls
-  └─ REST calls for history and confirmations
-          │
-          ├── WebRTC audio and realtime events ── Realtime speech provider
-          │
-          └── HTTPS/JSON ── FastAPI service
-                               ├─ session authorization and configuration
-                               ├─ validated appointment tools and confirmation rules
-                               └─ SQLAlchemy ── PostgreSQL
-```
-
-Provider credentials remain on the backend. The browser receives only the scoped, short-lived session access needed to establish a realtime connection. Backend authorization and business rules remain authoritative for tool execution.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the component view, session and booking flows, trust boundaries, observability approach, and design consequences. Key choices are recorded in [docs-adr.md](docs-adr.md).
 
 ## Local setup
 
