@@ -48,7 +48,8 @@ app = FastAPI(
 )
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=[],
+    allow_origin_regex=r"http://(?:localhost|127\.0\.0\.1)(?::\d{1,5})?",
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type"],
 )
@@ -351,3 +352,4 @@ async def execute_realtime_tool(
 async def health() -> dict[str, str]:
     """Report that the API process is responding."""
     return {"status": "ok"}
+
